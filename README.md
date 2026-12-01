@@ -322,6 +322,9 @@ python3 -m rogcontrol.qt.runtime
 
 ## 📦 Installing
 
+Version 1.0.3.2 adds per-app tuning profiles, per-app CPU power limits, tray
+updates, and enforcer fan-curve and gamescope fixes.
+
 Version 1.0.3.1 refines the graphite backdrop, sidebar artwork, rounded window
 corners, and profile hover and selection indicators.
 
@@ -340,13 +343,13 @@ the system; the bundled updater isolates future update terminals from the tray.
 For the 1.0.3.1 release archive, extract `Rog-Control-V1.0.3.1.zip`, then run:
 
 ```sh
-cd Rog-Control-V1.0.3.1/rogcontrol
+cd Rog-Control-V1.0.3.2/rogcontrol
 bash install.sh
 ```
 
 The archive includes the Qt controllers, QML pages, JavaScript helpers, and
 icons. To preview the extracted application before installing, run
-`python3 -m rogcontrol --demo` from `Rog-Control-V1.0.3.1`.
+`python3 -m rogcontrol --demo` from `Rog-Control-V1.0.3.2`.
 
 To install from a Git checkout:
 
