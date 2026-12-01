@@ -81,8 +81,8 @@ class EnforcerLimitsOffTests(unittest.TestCase):
         spec.loader.exec_module(enforcer)
         cfg = config({'stapm': 20000}, stapm=30000, fast=40000, slow=30000, temp=90, limits_enabled=False)
         calls = []
-        def run(effective, pending):
-            with patch.object(enforcer, 'run_helper', side_effect=lambda *a: calls.append(a) or True), \
+        def run(effective, pending, fail_stock=False):
+            with patch.object(enforcer, 'run_helper', side_effect=lambda *a: calls.append(a) or not (fail_stock and a[0] == "cpucoreset")), \
                     patch.object(enforcer, 'clock_limit_available', return_value=False), \
                     patch.object(enforcer.hardware, 'cpu_is_amd', return_value=True), \
                     patch.object(enforcer.hardware, 'cpu_power_limits_backend', return_value='ryzenadj'), \
@@ -95,8 +95,12 @@ class EnforcerLimitsOffTests(unittest.TestCase):
         self.assertEqual(calls, [('cpu', 20000, 40000, 30000, 90, 0)])
         calls.clear()
         self.assertEqual(run(app_profiles.effective_profile(cfg, []), pending), set())
-        self.assertEqual(calls, [('cpufwlimits',)])
+        self.assertEqual(calls, [('cpucoreset',), ('cpufwlimits',)])
         self.assertTrue(enforcer._fan_repush)  # reconcile re-pushes fan curves right away
+        enforcer._fan_repush = False
+        calls.clear()
+        self.assertEqual(run(app_profiles.effective_profile(cfg, []), pending, fail_stock=True), pending)
+        self.assertEqual(calls, [('cpucoreset',), ('cpufwlimits',)])
         enforcer._fan_repush = False
 
 

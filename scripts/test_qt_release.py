@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 MAINTAINED_MODULES = (
     'test_apply_efficiency',
+    'test_cpu_limits_release',
+    'test_verify_cpu_limits_live',
     'test_aura_power',
     'test_cardwire_gpu_limits',
     'test_cardwire_nvidia_guard',
@@ -58,7 +60,7 @@ MAINTAINED_MODULES = (
     'test_updates',
     'test_wayland_idle',
 )
-ISOLATED_QT_MODULES = ('test_color_picker_ui', 'test_keyboard_controls_ui', 'test_wide_layout_ui')
+ISOLATED_QT_MODULES = ('test_app_profiles', 'test_color_picker_ui', 'test_keyboard_controls_ui', 'test_wide_layout_ui')
 
 
 def main():

@@ -39,6 +39,8 @@ def apply_profile(profile):
                     "throttle_policy": os.path.exists(hardware.THROTTLE_POLICY_PATH)}
     cpu = profile.get("cpu")
     if cpu:
+        if cpu.get("limits_enabled") is False:
+            cpu = dict(cpu, reset_to_firmware=True)
         for _step, args in hardware.cpu_apply_plan(cpu, cpu_caps):
             write(*args)
     gpu = profile.get("gpu")
@@ -84,7 +86,7 @@ def apply_profile(profile):
     enabled = hardware.read_fan_curve_enabled()
     policy_selected = type((cpu or {}).get('thermal_policy')) is int and cpu['thermal_policy'] in (0, 1, 2)
     todo = [(ch, pts) for ch, pts in fans.items()
-            if policy_selected or fancurve.curve_needs_write(
+            if (cpu or {}).get("reset_to_firmware") or policy_selected or fancurve.curve_needs_write(
                 pts, held.get(ch), enabled.get(ch))]
     for i, (channel, points) in enumerate(todo):
         if i > 0:

@@ -254,6 +254,8 @@ def apply_once(config, profile_only=False, force_stock_undervolt=False):
             # machine.
             cpu_to_apply = (config_mod.stock_cpu_values(cpu)
                            if force_stock_undervolt else cpu)
+            if cpu_to_apply.get("limits_enabled") is False:
+                cpu_to_apply = dict(cpu_to_apply, reset_to_firmware=True)
             # asus-wmi may appear after this script was imported at login.
             caps = dict(ALL_CPU_CAPS,
                         throttle_policy=os.path.exists(hardware.THROTTLE_POLICY_PATH))
@@ -294,7 +296,7 @@ def apply_once(config, profile_only=False, force_stock_undervolt=False):
         enabled = hardware.read_fan_curve_enabled()
         policy_selected = type((cpu or {}).get('thermal_policy')) is int and cpu['thermal_policy'] in (0, 1, 2)
         todo = [(ch, pts) for ch, pts in wanted.items()
-                if policy_selected or fancurve.curve_needs_write(
+                if (cpu or {}).get("limits_enabled") is False or policy_selected or fancurve.curve_needs_write(
                     pts, held.get(ch), enabled.get(ch))]
         for i, (channel, points) in enumerate(todo):
             if i > 0:

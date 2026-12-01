@@ -81,7 +81,7 @@ find_hwmon_by_name() {
 }
 
 usage() {
-    echo "Usage: rogcontrol-helper <cpu|cpuboost|cpuepp|cpuclock|cpuminclock|cpuppt|cpufwlimits|cpupolicy|gpu|nvboost|nvtemp|nvvoltage|gpuclocklimit|fan|kbd|kbdpower|kbdrgb|kbdrgb_brightness|charge|bootsound|panelod|psr|asusd_status|asusd_disable|asusd_enable|cardwired_enable|cardwired_disable|supergfxd_enable|supergfxd_disable> ..." >&2
+    echo "Usage: rogcontrol-helper <cpu|cpucoreset|cpuboost|cpuepp|cpuclock|cpuminclock|cpuppt|cpufwlimits|cpupolicy|gpu|nvboost|nvtemp|nvvoltage|gpuclocklimit|fan|kbd|kbdpower|kbdrgb|kbdrgb_brightness|charge|bootsound|panelod|psr|asusd_status|asusd_disable|asusd_enable|cardwired_enable|cardwired_disable|supergfxd_enable|supergfxd_disable> ..." >&2
     exit 1
 }
 
@@ -100,7 +100,7 @@ usage() {
 # concurrent pairs run by hand produced three to seven such failures.
 #
 # So the cpu action takes an exclusive lock and concurrent callers queue.
-# Only cpu. Every other action here reaches its hardware through a kernel
+# Only cpu and cpucoreset. Every other action here reaches its hardware through a kernel
 # driver that already serialises writers -- sysfs (cpufreq, hwmon, asus-wmi,
 # power_supply) is serialised per write by the kernel, nvidia-smi goes
 # through the NVIDIA driver's own ioctl locking, and the asusd actions go
@@ -226,7 +226,7 @@ take_kbd_lock() {
     return 0
 }
 
-# The asusd actions take no arguments at all: the unit name is written into
+# These fixed actions take no arguments at all: the unit name is written into
 # this script and never comes from the caller. Anything extra is a caller
 # that thinks it is passing a unit name, and is refused rather than ignored.
 no_args() {
@@ -371,6 +371,18 @@ case "$1" in
         fi
         sleep 0.3
         exec "$RYZENADJ" "${RYZENADJ_ARGS[@]}"
+        ;;
+
+    cpucoreset)
+        # Release only Curve Optimizer; no stale power limits are re-applied.
+        shift
+        no_args cpucoreset "$@"
+        take_smu_lock
+        if "$RYZENADJ" --set-coall=0 >/dev/null 2>&1; then
+            exit 0
+        fi
+        sleep 0.3
+        exec "$RYZENADJ" --set-coall=0
         ;;
 
     cpuboost)

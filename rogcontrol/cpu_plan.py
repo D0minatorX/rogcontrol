@@ -8,7 +8,8 @@ This module builds helper commands without probing or changing hardware.
 # hardware maximum, so a clock cap written before boost is silently undone.
 # The floor goes after the ceiling because cpuclock has to pull
 # scaling_min_freq down on any policy whose floor would sit above the new
-# ceiling. ``fwreset`` is first and is the only optional-by-request step.
+# ceiling. Explicit release resets Curve Optimizer to stock and then the
+# firmware table before these cpufreq steps.
 
 
 def cpu_apply_plan(values, caps=None):
@@ -40,8 +41,8 @@ def cpu_apply_plan(values, caps=None):
     checkbox, false drops the whole ryzenadj step, and missing means true so
     that profiles predating it keep their limits. ``reset_to_firmware`` is
     the other: true adds a step before power limits that makes the firmware reselect its
-    own power table, and it is one-shot -- only a caller that has just
-    watched the checkbox go off sets it.
+    own power table, and it is one-shot -- explicit release and full profile
+    applies request it; periodic upkeep never does.
     """
     caps = caps or {}
     plan = []
@@ -54,7 +55,7 @@ def cpu_apply_plan(values, caps=None):
     # table or the last limits this app wrote keep running until a reboot.
     #
     # ``reset_to_firmware`` is opt-in and one-shot, set by the CPU page on
-    # the tick-to-untick transition and by nothing else. It is deliberately
+    # the tick-to-untick transition and by full profile applies. It is deliberately
     # NOT derived from ``limits_enabled`` being false: the enforcer builds
     # this plan every 60 seconds, and deriving it would poke the EC -- and
     # drop the fan curves with it -- once a minute for as long as a profile
@@ -64,7 +65,9 @@ def cpu_apply_plan(values, caps=None):
     # take the energy preference with it, so the EPP and clock writes below
     # go last and leave the governor where the profile wants it, which is
     # the half of "off" that stays this app's business.
-    if values.get("reset_to_firmware") and caps.get("fw_power_reset"):
+    if values.get("reset_to_firmware"):
+        if caps.get("ryzenadj"):
+            plan.append(("costock", ("cpucoreset",)))
         plan.append(("fwreset", ("cpufwlimits",)))
     # ``limits_enabled`` is the CPU page's checkbox, and it gates the whole
     # ryzenadj call: the helper's ``cpu`` action takes the four limits and

@@ -90,29 +90,35 @@ class CpuController(TuningController):
 
     def write(self, snapshot, baseline, caps):
         from ... import hardware as h, config
+        self._reset_took = self._policy_changed = False
         values = {r['key']: snapshot[r['key']] for r in self.build_rows(caps) if r['key'] in snapshot}
         if config.load_config().get('safety_tripped'):
             values['coall'] = 0
         if values.get('min_freq') and values.get('max_freq') and values.get('boost', True):
             values['min_freq'] = min(values['min_freq'], values['max_freq'])
         if baseline.get('limits_enabled', True) is not False and values.get('limits_enabled') is False:
+            if not caps.get('fw_power_reset'):
+                return {}, ['fwreset: Firmware power-limit restoration is unavailable']
             values['reset_to_firmware'] = True
         plan = h.cpu_apply_plan(values, caps)
         mapping = {'limits': ('stapm', 'fast', 'slow', 'temp', 'coall') if caps.get('ryzenadj') else ('pl1', 'pl2'),
                    'boost': ('boost',), 'epp': ('epp',), 'clock': ('max_freq',),
-                   'minclock': ('min_freq',), 'fwreset': (), 'thermal_policy': ('thermal_policy',)}
-        saved, failed = {}, []
+                   'minclock': ('min_freq',), 'costock': (), 'fwreset': (), 'thermal_policy': ('thermal_policy',)}
+        saved, failed, succeeded = {}, [], set()
         for step, args in plan:
             try:
                 ok, message = h.run_helper(*args)
             except Exception as error:
                 ok, message = False, str(error)
             if ok:
+                succeeded.add(step)
                 saved.update({key: values[key] for key in mapping[step] if key in values})
             else:
                 failed.append(step + ': ' + str(message))
         if 'limits_enabled' in values and values['limits_enabled'] != baseline.get('limits_enabled', True):
-            saved['limits_enabled'] = values['limits_enabled']
+            required = {'limits'} if values['limits_enabled'] else {'fwreset'} | ({'costock'} if caps.get('ryzenadj') else set())
+            if required <= succeeded:
+                saved['limits_enabled'] = values['limits_enabled']
         if values.get('thermal_policy') == 'follow' and baseline.get('thermal_policy', 'follow') != 'follow':
             saved['thermal_policy'] = 'follow'
         self._reset_took = any(step == 'fwreset' for step, _ in plan) and not any(s.startswith('fwreset:') for s in failed)
@@ -124,7 +130,7 @@ class CpuController(TuningController):
         if getattr(self, '_reset_took', False) or getattr(self, '_policy_changed', False):
             from .tuning import apply_saved_profile
             return apply_saved_profile(fresh, caps, self.progressChanged.emit,
-                                       force_fan_reapply=self._policy_changed or self._reset_took)
+                                       force_fan_reapply=self._policy_changed or self._reset_took, release_limits=False)
         return []
 
     @Slot()

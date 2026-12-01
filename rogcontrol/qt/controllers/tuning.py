@@ -271,7 +271,7 @@ def toggle(key, title, default=True):
     return dict(key=key, title=title, default=default, kind='bool')
 
 
-def apply_saved_profile(cfg, caps, progress=None, gpu_only=False, force_fan_reapply=False):
+def apply_saved_profile(cfg, caps, progress=None, gpu_only=False, force_fan_reapply=False, release_limits=True):
     """Apply saved active settings while caller holds hardware_apply_lock.
 
     UI-neutral apply order shared by the profile, CPU and GPU controllers; no nested hardware lock and
@@ -298,6 +298,9 @@ def apply_saved_profile(cfg, caps, progress=None, gpu_only=False, force_fan_reap
     cpu = {} if gpu_only else profile.get('cpu', {})
     if not gpu_only and cfg.get('safety_tripped'):
         cpu = config.stock_cpu_values(cpu)
+    if release_limits and cpu.get('limits_enabled') is False:
+        cpu = dict(cpu, reset_to_firmware=True)
+        force_fan_reapply = True
     for step, args in h.cpu_apply_plan(cpu, caps):
         perform('CPU ' + step, lambda a=args: h.run_helper(*a))
     gpu = profile.get('gpu', {})
