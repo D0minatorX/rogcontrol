@@ -7,9 +7,11 @@ Children inherit the desktop session environment; only PYTHONPATH is added.
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
 import threading
+import time
 
 _HERE = Path(__file__).resolve().parent
 for _candidate in (_HERE.parent, Path.home() / '.local/lib'):
@@ -18,16 +20,71 @@ for _candidate in (_HERE.parent, Path.home() / '.local/lib'):
             sys.path.insert(0, str(_candidate))
         break
 
+import rogcontrol
+from rogcontrol import config as config_mod, gamescope, profile_requests
+from rogcontrol.profiles import DEFAULT_PROFILES
+
+
+def display_available(env=None):
+    """Check local display sockets before Qt can abort on a stale session."""
+    env = os.environ if env is None else env
+    platform = env.get('QT_QPA_PLATFORM', '')
+    if platform in ('offscreen', 'minimal'):
+        return True
+
+    def connected(address):
+        try:
+            with socket.socket(socket.AF_UNIX) as probe:
+                probe.settimeout(.2)
+                probe.connect(address)
+            return True
+        except OSError:
+            return False
+
+    wayland = env.get('WAYLAND_DISPLAY')
+    if wayland and platform != 'xcb':
+        path = wayland if os.path.isabs(wayland) else os.path.join(env.get('XDG_RUNTIME_DIR', ''), wayland)
+        if connected(path):
+            return True
+    if platform in ('wayland', 'wayland-egl'):
+        return False
+    display = env.get('DISPLAY', '')
+    if display.startswith((':', 'unix:')):
+        number = display.split(':', 1)[1].split('.', 1)[0]
+        if not number.isdigit():
+            return False
+        path = '/tmp/.X11-unix/X' + number
+        return connected(path) or connected('\0' + path)
+    # Remote X11 transports are handled by Qt; do not assume a local socket.
+    return bool(display)
+
+
+def startup_deferred():
+    if gamescope.tray_blocked():
+        reason = 'Gamescope session is active'
+    elif not display_available():
+        reason = 'desktop display is unavailable'
+    else:
+        return False
+    print('rogcontrol-tray: ' + reason + '; deferring startup', file=sys.stderr)
+    # Restart=always retries with the user manager's fresh environment after
+    # this normal exit. Slow failed-session retries without creating Qt or
+    # crash dumps. SIGTERM still stops this process immediately.
+    time.sleep(30)
+    return True
+
+
+# A direct service launch must be gated before importing a desktop toolkit.
+if __name__ == '__main__' and startup_deferred():
+    sys.exit(0)
+
+
 try:
     from PySide6.QtCore import QObject, QTimer, Signal, Slot, Qt
     from PySide6.QtGui import QAction, QActionGroup, QIcon
     from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 except ImportError as error:
     raise SystemExit('ROG Control tray needs PySide6 (Qt 6). Install the Qt runtime with the ROG Control installer.') from error
-
-import rogcontrol
-from rogcontrol import config as config_mod, profile_requests
-from rogcontrol.profiles import DEFAULT_PROFILES
 
 POLL_SECONDS = 5
 QUIT_EXIT_CODE = 42
@@ -219,6 +276,11 @@ class Tray(QObject):
         self.app.quit()
 
     def _poll(self):
+        if self._closed:
+            return
+        if gamescope.tray_blocked():
+            self.stop()
+            return
         self._check_host()
         try:
             mtime = config_mod.config_mtime()
@@ -240,6 +302,8 @@ class Tray(QObject):
 
 
 def main():
+    if startup_deferred():
+        return 0
     app = QApplication(sys.argv)
     app.setApplicationName('ROG Control tray')
     tray = Tray()

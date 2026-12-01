@@ -1,5 +1,6 @@
 """Qt tray lifecycle checks in an isolated process without a real tray host."""
 import os
+import select
 from pathlib import Path
 import subprocess
 import sys
@@ -29,6 +30,79 @@ assert all(os.environ.get(k) == before.get(k) for k in ('XDG_CONFIG_HOME', 'GTK_
             env=dict(os.environ, QT_QPA_PLATFORM='offscreen'),
             capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_service_entry_blocks_gamescope_before_any_qt_import(self):
+        code = f'''import builtins, os, runpy
+from unittest.mock import patch
+original_import = builtins.__import__
+def guarded_import(name, *args, **kwargs):
+    assert not name.startswith('PySide6'), 'Gamescope startup imported Qt'
+    return original_import(name, *args, **kwargs)
+with patch.dict(os.environ, XDG_CURRENT_DESKTOP='gamescope'), patch('time.sleep'), patch('builtins.__import__', side_effect=guarded_import):
+    try:
+        runpy.run_path({str(SCRIPT)!r}, run_name='__main__')
+    except SystemExit as result:
+        assert result.code == 0
+    else:
+        raise AssertionError('Service entry continued')
+'''
+        result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('Gamescope session is active', result.stderr)
+
+    def test_transient_gamescope_deferral_is_interruptible(self):
+        child = subprocess.Popen([sys.executable, str(SCRIPT)],
+                                 env=dict(os.environ, XDG_CURRENT_DESKTOP='gamescope'),
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            ready, _, _ = select.select([child.stderr], [], [], 3)
+            self.assertTrue(ready, 'Tray did not reach its startup guard')
+            self.assertIn('deferring startup', child.stderr.readline())
+            self.assertIsNone(child.poll())
+            child.terminate()
+            child.communicate(timeout=3)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.communicate()
+
+    def test_gamescope_preflight_never_constructs_qt_and_remains_restartable(self):
+        self.run_tray_code('''with patch.object(m['gamescope'], 'tray_blocked', return_value=True), patch.dict(m['main'].__globals__, QApplication=lambda *args: (_ for _ in ()).throw(AssertionError('Qt initialized'))), patch.object(m['time'], 'sleep') as wait:
+    assert m['main']() == 0
+    wait.assert_called_once_with(30)
+''')
+
+    def test_missing_display_preflight_never_constructs_qt(self):
+        self.run_tray_code('''with patch.object(m['gamescope'], 'tray_blocked', return_value=False), patch.dict(m['main'].__globals__, display_available=lambda: False, QApplication=lambda *args: (_ for _ in ()).throw(AssertionError('Qt initialized'))), patch.object(m['time'], 'sleep'):
+    assert m['main']() == 0
+''')
+
+    def test_display_probe_rejects_missing_and_stale_wayland_socket(self):
+        self.run_tray_code('''import socket, tempfile
+from pathlib import Path
+with tempfile.TemporaryDirectory() as root:
+    env = {'XDG_RUNTIME_DIR': root, 'WAYLAND_DISPLAY': 'wayland-0'}
+    assert not m['display_available'](env)
+    node = str(Path(root) / 'wayland-0')
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(node)
+        server.listen(1)
+        assert m['display_available'](env)
+    assert not m['display_available'](env)
+    assert not m['display_available']({})
+    assert m['display_available']({'QT_QPA_PLATFORM': 'offscreen'})
+''')
+
+    def test_existing_tray_stops_before_polling_config_when_gamescope_starts(self):
+        self.run_tray_code('''app = m['QApplication']([])
+cfg = {'current_profile': 'Quiet', 'profiles': {'Quiet': {}}}
+with patch.object(m['config_mod'], 'load_config', return_value=cfg), patch.object(m['config_mod'], 'config_mtime', return_value=1), patch.object(m['QSystemTrayIcon'], 'isSystemTrayAvailable', return_value=False), patch.object(m['gamescope'], 'tray_blocked', return_value=True):
+    tray = m['Tray']()
+    tray._poll()
+    assert tray._closed
+    assert not tray.user_quit
+    assert not tray.timer.isActive()
+''')
 
     def test_import_preserves_environment_and_launch_targets_same_package(self):
         self.run_tray_code('''
