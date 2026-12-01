@@ -142,6 +142,22 @@ class GamescopeTests(unittest.TestCase):
         self.assertTrue(self.state_path.exists())
         self.assertEqual(self.tick(False), "Balanced Power")
 
+    def test_tray_blocked_by_session_environment_without_systemd_probe(self):
+        for key, value in (('XDG_CURRENT_DESKTOP', 'gamescope'),
+                           ('XDG_CURRENT_DESKTOP', 'steam:gamescope'),
+                           ('XDG_SESSION_DESKTOP', 'gamescope-session'),
+                           ('DESKTOP_SESSION', 'gamescope'),
+                           ('GAMESCOPE_WAYLAND_DISPLAY', 'gamescope-0')):
+            with self.subTest(key=key, value=value), \
+                 patch.object(self.gamescope, 'session_active') as probe:
+                self.assertTrue(self.gamescope.tray_blocked({key: value}))
+                probe.assert_not_called()
+
+    def test_tray_desktop_guard_uses_session_units_not_nested_processes(self):
+        for active, expected in ((True, True), (False, False), (None, False)):
+            with patch.object(self.gamescope, 'session_active', return_value=active):
+                self.assertIs(self.gamescope.tray_blocked({'XDG_CURRENT_DESKTOP': 'GNOME'}), expected)
+
     def test_deleting_profile_clears_gamescope_selection(self):
         config.delete_profile(self.cfg, "Performance")
         self.assertIsNone(self.cfg["gamescope_profile"])

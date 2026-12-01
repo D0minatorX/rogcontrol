@@ -128,6 +128,23 @@ class EnforcerEfficiencyTests(unittest.TestCase):
         self.assertIn('failure', log.call_args.args[0])
         self.assertEqual(log.call_args.args[1], 'ERROR')
 
+    def test_limits_off_full_apply_releases_once_but_periodic_does_not(self):
+        self.profile['cpu'] = {'limits_enabled': False}
+        self.mock('hardware.cpu_is_amd', return_value=True)
+        self.mock('hardware.cpu_power_limits_backend', return_value='ryzenadj')
+        self.mock('hardware.cpu_boost_control_available', return_value=False)
+        self.mock('epp_control_available', return_value=False)
+        self.mock('clock_limit_available', return_value=False)
+        self.mock('hardware.read_int', return_value=0)
+        self.mock('hardware.set_profile_kbd_color', return_value=None)
+        helper = self.mock('run_helper', return_value=True)
+        self.enforcer.apply_full_profile(self.config, self.profile, full=True)
+        self.assertEqual([c.args[0] for c in helper.call_args_list], ['cpucoreset', 'cpufwlimits'])
+        self.assertEqual(self.write.call_count, 3)
+        helper.reset_mock()
+        self.apply()
+        helper.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

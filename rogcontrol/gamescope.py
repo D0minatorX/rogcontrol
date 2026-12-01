@@ -48,6 +48,18 @@ def session_active():
     return None
 
 
+def tray_blocked(env=None):
+    """Suppress the desktop tray in a game session, not for a nested process."""
+    env = os.environ if env is None else env
+    if env.get("GAMESCOPE_WAYLAND_DISPLAY"):
+        return True
+    for key in ("XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION"):
+        if any(part == "gamescope" or part.startswith("gamescope-")
+               for part in env.get(key, "").lower().split(":")):
+            return True
+    return session_active() is True
+
+
 def has_saved_profile(state_path=None):
     return os.path.exists(STATE_PATH if state_path is None else state_path)
 

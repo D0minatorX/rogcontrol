@@ -304,6 +304,9 @@ def _apply_full_profile(config, profile, force_fan_reapply, full):
             # A boot failure safeguard keeps an unsafe undervolt at stock.
             cpu_to_apply = (config_mod.stock_cpu_values(cpu)
                            if config.get("safety_tripped") else cpu)
+            if full and cpu_to_apply.get("limits_enabled") is False:
+                cpu_to_apply = dict(cpu_to_apply, reset_to_firmware=True)
+                force_fan_reapply = True
             policy = cpu_to_apply.get("thermal_policy")
             throttle_available = os.path.exists(hardware.THROTTLE_POLICY_PATH)
             policy_drift = (throttle_available and type(policy) is int
@@ -1728,8 +1731,6 @@ def apply_app_changes(config, effective, pending):
         reset = power_keys and cpu.get("limits_enabled") is False
         if reset:
             cpu = dict(cpu, reset_to_firmware=True)
-            if not caps["fw_power_reset"]:
-                remaining.difference_update(("cpu", key) for key in power_keys)  # nothing can restore them
         # A ceiling write can lower the live floor. If the floor is part of
         # this transition and must go down first, write it before the ceiling.
         plan = hardware.cpu_apply_plan(cpu, caps)
@@ -1742,15 +1743,26 @@ def apply_app_changes(config, effective, pending):
                     plan.sort(key=lambda item: item[0] != "minclock")
                 else:
                     clock_keys.discard("max_freq")
+        release_ok = True
+        release_steps = set()
         for step, args in plan:
-            keys = {"limits": power_keys, "fwreset": power_keys, "boost": cpu_keys & {"boost"},
+            keys = {"limits": power_keys, "costock": power_keys, "fwreset": power_keys, "boost": cpu_keys & {"boost"},
                     "clock": clock_keys & {"max_freq"},
                     "minclock": clock_keys & {"min_freq"}}.get(step)
-            if keys and run_helper(*args):
+            if not keys:
+                continue
+            ok = run_helper(*args)
+            if reset and step in ("costock", "fwreset"):
+                release_ok = release_ok and ok
+                release_steps.add(step)
+            elif ok:
                 remaining.difference_update(("cpu", key) for key in keys)
+            if ok:
                 if step == "fwreset":
                     _last_applied_fans = None  # the EC drops fan curves
                     _fan_repush = True
+        if reset and release_ok and "fwreset" in release_steps:
+            remaining.difference_update(("cpu", key) for key in power_keys)
     gpu_keys = {key for section, key in pending if section == "gpu"}
     if gpu_keys and not hardware.nvidia_access_error() and not hardware.dgpu_is_suspended():
         gpu = effective.get("gpu", {})
