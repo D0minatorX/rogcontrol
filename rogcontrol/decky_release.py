@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 
 
 REPOSITORY = "D0minatorX/rogcontrol"
-RELEASE_API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
+RELEASE_API = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=30"
 ASSET_PREFIX = "ROG-Control-Decky-v"
 USER_AGENT = "rogcontrol-decky-update"
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
@@ -56,27 +56,33 @@ def _read_url(url, timeout, max_bytes=None):
 def check_for_update(installed_version=None, timeout=10):
     """Find the latest release only when it carries a verifiable plugin ZIP."""
     try:
-        release = json.loads(_read_url(RELEASE_API, timeout, 5 * 1024 * 1024)
-                             .decode("utf-8"))
+        releases = json.loads(_read_url(RELEASE_API, timeout, 5 * 1024 * 1024)
+                              .decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, ValueError, OSError) as error:
         return {"installed": installed_version, "available": False,
                 "version": None, "download_url": None, "sha256_url": None,
                 "error": str(error)}
-    if not isinstance(release, dict):
+    if not isinstance(releases, list):
         return {"installed": installed_version, "available": False,
                 "version": None, "download_url": None, "sha256_url": None,
                 "error": "GitHub returned malformed release metadata"}
 
+    # Decky ships either inside an app release or as its own decky-v* release,
+    # so look at every published release and take the highest plugin version.
     candidates = {}
-    for asset in release.get("assets", []):
-        if not isinstance(asset, dict):
+    for release in releases:
+        if (not isinstance(release, dict) or release.get("draft")
+                or release.get("prerelease")):
             continue
-        asset_name = str(asset.get("name") or "")
-        match = re.fullmatch(
-            re.escape(ASSET_PREFIX) + r"(\d+(?:\.\d+)+)\.zip", asset_name)
-        if match:
-            candidates[match.group(1)] = asset
-    if not candidates or release.get("draft"):
+        for asset in release.get("assets", []):
+            if not isinstance(asset, dict):
+                continue
+            asset_name = str(asset.get("name") or "")
+            match = re.fullmatch(
+                re.escape(ASSET_PREFIX) + r"(\d+(?:\.\d+)+)\.zip", asset_name)
+            if match and match.group(1) not in candidates:
+                candidates[match.group(1)] = release
+    if not candidates:
         return {"installed": installed_version, "available": False,
                 "version": None, "download_url": None,
                 "sha256_url": None, "error": None}
@@ -91,7 +97,7 @@ def check_for_update(installed_version=None, timeout=10):
     zip_name = f"{ASSET_PREFIX}{version}.zip"
     digest_name = f"{zip_name}.sha256"
     assets = {asset.get("name"): asset.get("browser_download_url")
-              for asset in release.get("assets", [])
+              for asset in candidates[version].get("assets", [])
               if isinstance(asset, dict)}
     download_url = assets.get(zip_name)
     sha256_url = assets.get(digest_name)
