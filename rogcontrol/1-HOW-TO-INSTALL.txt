@@ -38,19 +38,19 @@ installer detects what is missing and installs supported dependencies:
 INSTALLING
 ----------
 
-For this 1.0.3.2 update, install manually from a terminal opened from your
+For this 1.0.3.3 update, install manually from a terminal opened from your
 desktop, not from the app's update button. The older updater can terminate
 its own installer when it stops the tray service. The new installer refuses
 that unsafe path before making changes; the bundled updater isolates future
 update terminals from the tray service.
 
-For version 1.0.3.2, unzip Rog-Control-V1.0.3.2.zip, then run:
+For version 1.0.3.3, unzip Rog-Control-V1.0.3.3.zip, then run:
 
-    cd Rog-Control-V1.0.3.2/rogcontrol
+    cd Rog-Control-V1.0.3.3/rogcontrol
     bash install.sh
 
 For a preview before installing, run this from the extracted
-Rog-Control-V1.0.3.2 directory:
+Rog-Control-V1.0.3.3 directory:
 
     python3 -m rogcontrol --demo
 
