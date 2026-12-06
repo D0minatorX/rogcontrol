@@ -1,6 +1,10 @@
 {
   "name": "rog-control-decky",
   "version": "0.1.5",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/D0minatorX/rogcontrol.git"
+  },
   "description": "Decky plugin for ROG Control profiles, CPU and GPU settings, and sensors",
   "type": "module",
   "scripts": {
