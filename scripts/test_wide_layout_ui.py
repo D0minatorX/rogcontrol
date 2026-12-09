@@ -134,13 +134,19 @@ class WideLayoutTests(unittest.TestCase):
         selector=root.findChild(QObject,'graphicsBackendSetting')
         self.assertIsNotNone(selector)
         self.assertTrue(selector.isVisible())
-        for backend in ['cardwire', 'supergfxctl']:
-            expr=QQmlExpression(QQmlEngine.contextForObject(selector),selector,"edited('"+backend+"')")
+        card=root.findChild(QObject,'graphicsBackendCard')
+        voltage=next(i for i in visual_items(root) if i.property('title')=='Voltage')
+        self.assertLess(card.width(),root.width()*.65)
+        self.assertGreater(card.mapToScene(QPointF(0,0)).y(),voltage.mapToScene(QPointF(0,0)).y())
+        for index, backend in [(1, 'cardwire'), (0, 'supergfxctl')]:
+            button=next(i for i in visual_items(root) if i.objectName()=='graphicsBackendChoice'+str(index))
+            self.assertTrue(button.isVisible())
+            expr=QQmlExpression(QQmlEngine.contextForObject(button),button,'clicked()')
             expr.evaluate()
             self.assertFalse(expr.hasError(),expr.error().toString())
             self.gpu.confirm('backend', True)
             QTest.qWait(30)
-            self.assertEqual(selector.property('value'),backend)
+            self.assertEqual(selector.property('value'),index)
             self.assertEqual(self.gpu.live['backend'],backend)
         self.assertEqual(self.warnings,[])
 
