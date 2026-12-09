@@ -38,6 +38,7 @@ MAINTAINED_MODULES = (
     'test_fnlock',
     'test_gamescope',
     'test_graphics_services',
+    'test_graphics_backend',
     'test_gpu_offset_capability',
     'test_gpu_power',
     'test_gpu_power_capability',

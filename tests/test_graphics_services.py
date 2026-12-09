@@ -78,3 +78,31 @@ class GraphicsServiceTests(unittest.TestCase):
                         result = subprocess.run(argv, env=dict(env, GRAPHICS_TEST_EXIT='1'), capture_output=True, timeout=5)
                         self.assertNotEqual(result.returncode, 0)
                         self.assertEqual(len(log.read_text().splitlines()), 1)
+
+    def test_restore_helper_validates_fixed_services_and_restores_boot_and_runtime_separately(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / 'calls'
+            command = root / 'systemctl'
+            command.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "$GRAPHICS_TEST_LOG"\n')
+            command.chmod(0o755)
+            env = dict(os.environ, PATH=str(root) + ':' + os.environ['PATH'], GRAPHICS_TEST_LOG=str(log))
+            for backend, unit in [('supergfxctl', 'supergfxd.service'), ('cardwire', 'cardwired.service')]:
+                for enabled in ['enabled', 'enabled-runtime', 'disabled', 'masked', 'masked-runtime']:
+                    for active in ['0', '1']:
+                        log.write_text('')
+                        result = subprocess.run(['bash', 'rogcontrol/rogcontrol-helper', 'graphics_restore', backend, enabled, active], env=env, capture_output=True)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        commands = ['unmask --runtime', 'unmask', 'disable --runtime --now', 'disable --now']
+                        if enabled.startswith('enabled'):
+                            commands.append('enable --runtime' if enabled.endswith('-runtime') else 'enable')
+                        if active == '1':
+                            commands.append('start')
+                        if enabled.startswith('masked'):
+                            commands.append('mask --runtime' if enabled.endswith('-runtime') else 'mask')
+                        self.assertEqual(log.read_text().splitlines(), [value + ' ' + unit for value in commands])
+            for args in [('other.service', 'enabled', '1'), ('cardwire', 'bad', '0'), ('cardwire', 'masked', 'oops')]:
+                log.write_text('')
+                result = subprocess.run(['bash', 'rogcontrol/rogcontrol-helper', 'graphics_restore', *args], env=env, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(log.read_text(), '')

@@ -54,7 +54,7 @@ class CpuController(TuningController):
                     saved = profile.get('cpu', {}).get('epp')
                     if isinstance(saved, str) and saved and saved != 'custom' and saved not in choices:
                         choices.append(saved)
-            rows.append(dict(key='epp', title='Energy preference', kind='choice',
+            rows.append(dict(key='epp', title='CPU energy preference', kind='choice',
                              choices=choices, default=choices[0]))
         clock = caps.get('cpu_clock')
         if clock:

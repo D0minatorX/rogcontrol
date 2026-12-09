@@ -15,6 +15,7 @@ var titles = {
 
 }
 var tuning = {
+    "epp": "Controls the CPU's preference for speed versus energy savings, not a fixed clock speed.\n\nperformance: strongest preference for speed.\nbalance_performance: favours speed with some energy savings.\nbalance_power: favours efficiency while allowing higher performance when needed.\npower: strongest preference for saving energy.\ndefault: uses the platform firmware's default preference.\ndynamic: on supported AMD drivers, automatically adjusts the preference when the power source or system power profile changes.\n\nOnly options supported by your driver are shown. All options still allow CPU speed to vary within power, temperature and clock limits.\n\nTechnical detail: with amd-pstate-epp, the powersave governor allows automatic scaling using this preference, including performance. The performance governor overrides the preference.",
     "stapm": "The ceiling the chip settles at once the short-term windows have expired — the limit that decides how hard it runs indefinitely.",
     "fast": "The ceiling for bursts of a few seconds at a time, before the slow and sustained windows take over.",
     "slow": "The ceiling between the fast burst window and the sustained STAPM limit.",

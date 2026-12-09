@@ -12,6 +12,54 @@ INSTALLER = Path(__file__).parents[1] / "rogcontrol" / "install.sh"
 
 
 class InstallerTests(unittest.TestCase):
+    def test_both_graphics_backends_installed_only_when_missing(self):
+        source = INSTALLER.read_text()
+        section = source.split('# Ensure both graphics backends are available.', 1)[1].split('# Record the choice', 1)[0]
+        for supergfx, cardwire in [(False, False), (False, True), (True, False), (True, True)]:
+            with self.subTest(supergfx=supergfx, cardwire=cardwire):
+                shell = 'set -eu\nstep() { :; }\ndie() { echo "$*"; exit 1; }\n'
+                shell += 'sudo() { echo "INSTALL $*"; }\npacman() { return 0; }\n'
+                shell += 'command() { case "$2" in supergfxctl) return ' + str(int(not supergfx)) + ';; cardwire) return ' + str(int(not cardwire)) + ';; *) return 1;; esac; }\n'
+                shell += 'PM_HOST=pacman; PENDING_REBOOT=1\n'
+                result = subprocess.run(['bash', '-c', shell + section], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for name, present in [('supergfxctl', supergfx), ('cardwire', cardwire)]:
+                    self.assertEqual(('INSTALL pacman -S --needed --noconfirm ' + name) in result.stdout, not present)
+
+    def test_graphics_default_and_saved_selection_without_prompt(self):
+        source = INSTALLER.read_text()
+        section = source.split('# Graphics backend defaults to supergfxctl.', 1)[1].split('if [ "$GRAPHICS_BACKEND" = cardwire ]; then', 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'backend'
+            for saved, wanted in [('', 'supergfxctl'), ('cardwire', 'cardwire'), ('invalid', 'supergfxctl'), ('supergfxctl', 'supergfxctl')]:
+                path.write_text(saved)
+                env = dict(os.environ, BACKEND_FILE=str(path), XDG_SESSION_TYPE='wayland')
+                result = subprocess.run(['bash', '-c', 'say() { :; }; step() { :; };\n' + section + '\necho "$GRAPHICS_BACKEND"'], capture_output=True, text=True, env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), wanted)
+
+    def test_installer_routes_setup_and_errors_through_shared_verified_handover(self):
+        from unittest.mock import patch
+        from rogcontrol import graphics_backend, hardware
+        source = INSTALLER.read_text().split("<<'PYGRAPHICS'\n", 1)[1].split('\nPYGRAPHICS', 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            selection = str(Path(directory) / 'backend')
+            for failed in (False, True):
+                with self.subTest(failed=failed), patch('sys.argv', ['-', 'supergfxctl', '/test/helper', selection]), \
+                     patch.object(graphics_backend, 'BACKEND_FILE'), patch.object(hardware, 'run_helper'), \
+                     patch.object(graphics_backend, 'configure_backend', side_effect=RuntimeError('recoverable failure') if failed else None, return_value='configured') as configure, \
+                     patch('sys.stdout'), patch('sys.stderr'):
+                    if failed:
+                        with self.assertRaises(SystemExit) as error:
+                            exec(source, {})
+                        self.assertEqual(error.exception.code, 1)
+                    else:
+                        exec(source, {})
+                        with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, 'ok', '')) as run:
+                            self.assertEqual(hardware.run_helper('supergfxd_enable'), (True, 'ok'))
+                        self.assertEqual(run.call_args.args[0], ['sudo', 'bash', '/test/helper', 'supergfxd_enable'])
+                    configure.assert_called_once_with('supergfxctl')
+
     def test_legacy_tray_owned_installer_refuses_before_system_changes(self):
         source = INSTALLER.read_text()
         marker = '# Refuse legacy tray-owned update terminals before changing the system.'

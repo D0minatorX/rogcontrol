@@ -38,19 +38,19 @@ installer detects what is missing and installs supported dependencies:
 INSTALLING
 ----------
 
-For this 1.0.3.3 update, install manually from a terminal opened from your
+For this 1.0.3.4 update, install manually from a terminal opened from your
 desktop, not from the app's update button. The older updater can terminate
 its own installer when it stops the tray service. The new installer refuses
 that unsafe path before making changes; the bundled updater isolates future
 update terminals from the tray service.
 
-For version 1.0.3.3, unzip Rog-Control-V1.0.3.3.zip, then run:
+For version 1.0.3.4, unzip Rog-Control-V1.0.3.4.zip, then run:
 
-    cd Rog-Control-V1.0.3.3/rogcontrol
+    cd Rog-Control-V1.0.3.4/rogcontrol
     bash install.sh
 
 For a preview before installing, run this from the extracted
-Rog-Control-V1.0.3.3 directory:
+Rog-Control-V1.0.3.4 directory:
 
     python3 -m rogcontrol --demo
 
@@ -58,9 +58,10 @@ The preview uses fixture data and does not change hardware or saved settings.
 
 One command everywhere. The installer reads /etc/os-release and works by
 distro family rather than by name, so CachyOS is handled as Arch and Bazzite
-as Fedora, and it reads your session to tell GNOME from KDE Plasma. On Wayland
-it asks which graphics backend to install. Outside Wayland it selects
-supergfxctl. Missing dependencies are installed automatically.
+as Fedora, and it reads your session to tell GNOME from KDE Plasma. It checks for both
+supergfxctl and Cardwire and installs either when missing. New installs use
+supergfxctl; choose a different backend in the GPU tab. Cardwire requires
+Wayland. A valid saved choice is preserved on upgrades; X11 uses supergfxctl.
 
 
 BAZZITE AND OTHER ATOMIC SYSTEMS
@@ -83,8 +84,8 @@ and stops with:
     1. Reboot
     2. Run ./install.sh again from this same folder
 
-The second run keeps every setting and skips what is already done. It may ask
-for a graphics backend on Wayland. Your profiles and background services run
+The second run keeps every setting and skips what is already done. The GPU tab lets you
+choose the graphics backend after installation. Your profiles and background services run
 in the meantime either way, so the hardware is under control while you wait.
 
 

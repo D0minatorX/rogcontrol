@@ -322,6 +322,11 @@ python3 -m rogcontrol.qt.runtime
 
 ## 📦 Installing
 
+Version 1.0.3.4 adds a graphics backend selector in the GPU tab. The installer
+ensures both supergfxctl and Cardwire are installed, defaults new installs to
+supergfxctl, and preserves the selected backend on upgrades. CPU energy
+preference help now explains every option, including dynamic.
+
 Version 1.0.3.3 fixes the Decky plugin update check so it finds plugin releases
 published separately (decky-vX.Y.Z). Version 1.0.3.2 added per-app tuning
 profiles, per-app CPU power limits, tray updates, and enforcer fixes.
@@ -344,13 +349,13 @@ the system; the bundled updater isolates future update terminals from the tray.
 For the 1.0.3.1 release archive, extract `Rog-Control-V1.0.3.1.zip`, then run:
 
 ```sh
-cd Rog-Control-V1.0.3.3/rogcontrol
+cd Rog-Control-V1.0.3.4/rogcontrol
 bash install.sh
 ```
 
 The archive includes the Qt controllers, QML pages, JavaScript helpers, and
 icons. To preview the extracted application before installing, run
-`python3 -m rogcontrol --demo` from `Rog-Control-V1.0.3.3`.
+`python3 -m rogcontrol --demo` from `Rog-Control-V1.0.3.4`.
 
 To install from a Git checkout:
 

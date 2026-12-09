@@ -81,7 +81,7 @@ find_hwmon_by_name() {
 }
 
 usage() {
-    echo "Usage: rogcontrol-helper <cpu|cpucoreset|cpuboost|cpuepp|cpuclock|cpuminclock|cpuppt|cpufwlimits|cpupolicy|gpu|nvboost|nvtemp|nvvoltage|gpuclocklimit|fan|kbd|kbdpower|kbdrgb|kbdrgb_brightness|charge|bootsound|panelod|psr|asusd_status|asusd_disable|asusd_enable|cardwired_enable|cardwired_disable|supergfxd_enable|supergfxd_disable> ..." >&2
+    echo "Usage: rogcontrol-helper <cpu|cpucoreset|cpuboost|cpuepp|cpuclock|cpuminclock|cpuppt|cpufwlimits|cpupolicy|gpu|nvboost|nvtemp|nvvoltage|gpuclocklimit|fan|kbd|kbdpower|kbdrgb|kbdrgb_brightness|charge|bootsound|panelod|psr|asusd_status|asusd_disable|asusd_enable|graphics_restore|cardwired_enable|cardwired_disable|supergfxd_enable|supergfxd_disable> ..." >&2
     exit 1
 }
 
@@ -1450,6 +1450,31 @@ case "$1" in
         shift
         no_args asusd_enable "$@"
         systemctl enable --now asusd.service
+        ;;
+
+    graphics_restore)
+        # Restore only these two known services and validated systemd states.
+        [ "$#" -eq 4 ] || usage
+        case "$2" in
+            supergfxctl) GRAPHICS_UNIT=supergfxd.service ;;
+            cardwire) GRAPHICS_UNIT=cardwired.service ;;
+            *) usage ;;
+        esac
+        case "$3" in enabled|enabled-runtime|disabled|masked|masked-runtime) ;; *) usage ;; esac
+        case "$4" in 0|1) ;; *) usage ;; esac
+        systemctl unmask --runtime "$GRAPHICS_UNIT"
+        systemctl unmask "$GRAPHICS_UNIT"
+        systemctl disable --runtime --now "$GRAPHICS_UNIT"
+        systemctl disable --now "$GRAPHICS_UNIT"
+        case "$3" in
+            enabled) systemctl enable "$GRAPHICS_UNIT" ;;
+            enabled-runtime) systemctl enable --runtime "$GRAPHICS_UNIT" ;;
+        esac
+        [ "$4" = 0 ] || systemctl start "$GRAPHICS_UNIT"
+        case "$3" in
+            masked) systemctl mask "$GRAPHICS_UNIT" ;;
+            masked-runtime) systemctl mask --runtime "$GRAPHICS_UNIT" ;;
+        esac
         ;;
 
     cardwired_enable)

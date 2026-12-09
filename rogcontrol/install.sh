@@ -352,35 +352,20 @@ if ! lsmod 2>/dev/null | grep -q '^asus_nb_wmi\|^asus_wmi' \
     warn "It normally loads automatically on supported ASUS laptops."
 fi
 
-# Graphics backend is chosen once per installation. An explicit X11 session
-# wins over a stale WAYLAND_DISPLAY inherited from another process.
+# Graphics backend defaults to supergfxctl. Preserve a valid saved choice on
+# upgrade; the GPU tab can change it later. Cardwire requires Wayland.
 WAYLAND=0
 case "${XDG_SESSION_TYPE:-}" in
     wayland) WAYLAND=1 ;;
     x11) WAYLAND=0 ;;
     *) [ -n "${WAYLAND_DISPLAY:-}" ] && WAYLAND=1 ;;
 esac
-step "Choose graphics switching"
-if [ "$WAYLAND" = 1 ]; then
-    echo "  1) supergfxctl — better for gaming, especially with multiple monitors."
-    echo "     It supports NVIDIA-only (AsusMuxDgpu) for displays wired to the"
-    echo "     NVIDIA GPU. Switching may need a logout or reboot."
-    echo "  2) Cardwire — changes GPU access live, but has no NVIDIA-only mode."
-    echo "     Smart/Integrated may be refused when NVIDIA drives a display."
-    BACKEND_DEFAULT=1
-    [ "$(cat "$BACKEND_FILE" 2>/dev/null || true)" = cardwire ] && BACKEND_DEFAULT=2
-    read -rp "  Choose [1/2, default $BACKEND_DEFAULT]: " BACKEND_CHOICE || BACKEND_CHOICE=""
-    BACKEND_CHOICE="${BACKEND_CHOICE:-$BACKEND_DEFAULT}"
-    case "$BACKEND_CHOICE" in
-        1) GRAPHICS_BACKEND=supergfxctl ;;
-        2) GRAPHICS_BACKEND=cardwire ;;
-        *) die "Choose 1 or 2 for the graphics backend." ;;
-    esac
-else
-    GRAPHICS_BACKEND=supergfxctl
-    say "No Wayland session detected — using supergfxctl"
-fi
-say "Graphics backend: $GRAPHICS_BACKEND"
+step "Graphics switching"
+GRAPHICS_BACKEND=supergfxctl
+case "$(cat "$BACKEND_FILE" 2>/dev/null || true)" in
+    cardwire) [ "$WAYLAND" = 0 ] || GRAPHICS_BACKEND=cardwire ;;
+esac
+say "Graphics backend: $GRAPHICS_BACKEND (change it in the GPU tab)"
 if [ "$GRAPHICS_BACKEND" = cardwire ]; then
     say "GPU: Cardwire access will be checked when the app starts"
 elif command -v nvidia-smi >/dev/null 2>&1; then
@@ -689,9 +674,9 @@ if ! command -v rogauracore >/dev/null 2>&1 && [ ! -x /usr/local/bin/rogauracore
     install_rogauracore_prebuilt || warn "Keyboard RGB dependency could not be installed"
 fi
 
-# Only install the chosen backend; an existing unchosen package is left alone.
-if [ "$GRAPHICS_BACKEND" = supergfxctl ] \
-   && ! command -v supergfxctl >/dev/null 2>&1; then
+# Ensure both graphics backends are available.
+# Skip packages already installed.
+if ! command -v supergfxctl >/dev/null 2>&1; then
     step "Installing supergfxctl"
     case "$PM_HOST" in
         none)
@@ -723,7 +708,7 @@ if [ "$GRAPHICS_BACKEND" = supergfxctl ] \
 fi
 
 # Cardwire is distributed outside the default repository on some distros.
-if [ "$GRAPHICS_BACKEND" = cardwire ] && ! command -v cardwire >/dev/null 2>&1; then
+if ! command -v cardwire >/dev/null 2>&1; then
     step "Installing Cardwire"
     case "$PM_HOST" in
         none)
@@ -786,26 +771,44 @@ PY
 fi
 
 if [ "$PENDING_REBOOT" = 0 ]; then
-    command -v "$GRAPHICS_BACKEND" >/dev/null 2>&1 \
-        || die "$GRAPHICS_BACKEND was not installed successfully"
+    for backend in supergfxctl cardwire; do
+        command -v "$backend" >/dev/null 2>&1 \
+            || die "$backend was not installed successfully"
+    done
 fi
 
-# Record the choice before replacing the application; every app process then
-# reads the same backend. Avoid running both managers against the GPU.
+# Record the choice only after a verified handover, with the same recovery
+# used by the GPU tab. Run the bundled helper through sudo until it is installed.
 if [ "$PENDING_REBOOT" = 0 ]; then
-    if [ "$GRAPHICS_BACKEND" = cardwire ]; then
-        sudo systemctl disable --now supergfxd.service 2>/dev/null || true
-        sudo systemctl enable --now cardwired.service \
-            || die "Cardwire is installed but cardwired could not start"
-    else
-        sudo systemctl disable --now cardwired.service 2>/dev/null || true
-        sudo systemctl enable --now supergfxd.service \
-            || die "supergfxctl is installed but supergfxd could not start"
+    if ! PYTHONPATH="$SCRIPT_DIR/.." python3 - "$GRAPHICS_BACKEND" "$SCRIPT_DIR/rogcontrol-helper" "$BACKEND_FILE" <<'PYGRAPHICS'
+from pathlib import Path
+import subprocess
+import sys
+from rogcontrol import graphics_backend, hardware
+
+
+def installer_helper(*args, timeout=30):
+    result = subprocess.run(['sudo', 'bash', sys.argv[2], *map(str, args)],
+                            capture_output=True, text=True, timeout=timeout)
+    return result.returncode == 0, (result.stderr or result.stdout).strip()
+
+
+hardware.run_helper = installer_helper
+graphics_backend.BACKEND_FILE = Path(sys.argv[3])
+try:
+    print(graphics_backend.configure_backend(sys.argv[1]))
+except Exception as error:
+    print(str(error), file=sys.stderr)
+    sys.exit(1)
+PYGRAPHICS
+    then
+        die "Graphics backend setup failed; see recovery details above"
     fi
+else
+    # Layered packages cannot run until reboot. Keep the existing choice until
+    # the second installer run can configure and verify the services.
+    say "Graphics service setup deferred until reboot and the next installer run"
 fi
-mkdir -p "$(dirname "$BACKEND_FILE")"
-printf '%s\n' "$GRAPHICS_BACKEND" > "$BACKEND_FILE"
-say "$GRAPHICS_BACKEND selected and its service configured"
 
 command -v rogauracore >/dev/null 2>&1 || [ -x /usr/local/bin/rogauracore ] || warn "rogauracore missing - keyboard RGB colour/modes unavailable (brightness still works)"
 if [ "$CPU_IS_AMD" -eq 1 ]; then

@@ -113,11 +113,15 @@ Applied on the same terms as the CPU page: an Apply button, a banner naming
 what is not on the card yet, and a profile that is only written once the card
 has accepted the setting.
 
-The installer chooses one graphics backend. supergfxctl offers Integrated,
+The installer ensures both graphics backends are installed. New installations
+default to supergfxctl. A system-wide selector in the GPU tab switches between
+them, verifying service handover before saving the choice and attempting
+recovery on failure. Only the selected service is enabled; the other is masked.
+Switch to Hybrid and finish pending transitions before choosing Cardwire. supergfxctl offers Integrated,
 Hybrid and NVIDIA-only (AsusMuxDgpu); switching can require a logout or
 reboot. Cardwire offers live Integrated, Hybrid and Smart access policies,
 but no NVIDIA-only mode. Applications already running can retain access until
-restarted. Cardwire requires Wayland. The installer's choice controls the GPU
+restarted. Cardwire requires Wayland. The saved backend choice controls the GPU
 picker, and daemon refusals remain visible on the page. Saved NVIDIA power
 and clock limits are retried by the background service after Hybrid access
 returns, even when the window is closed.

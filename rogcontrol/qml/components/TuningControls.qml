@@ -28,8 +28,8 @@ ColumnLayout {
             SettingsChoice {
                 visible: modelData.kind === 'choice'; Layout.fillWidth: true
                 colors: root.colors; helpText: root.help(modelData.key)
-                title: modelData.key === 'epp' ? 'Energy preference (governor: ' + (root.controller.live.governor || 'unavailable') + ')' : modelData.title
-                description: modelData.key === 'epp' && root.controller.live.governor === 'performance' ? 'Saved with this profile. The performance governor overrides this preference until powersave is active.' : ''
+                title: modelData.title
+                description: modelData.key === 'epp' && root.controller.live.governor === 'performance' ? 'The CPU is currently forced to favour performance; this preference takes effect when automatic scaling is available.' : modelData.key === 'epp' ? 'Choose how the CPU balances speed and energy use. Open help for option details.' : ''
                 choices: modelData.choices || []; labels: modelData.choiceLabels || modelData.choices || []
                 value: modelData.value; enabled: modelData.enabled
                 onEdited: value => root.controller.stageValue(modelData.key, value)

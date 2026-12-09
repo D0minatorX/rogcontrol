@@ -21,6 +21,8 @@ class GpuController(TuningController):
         self._mode_epoch = 0
         self._last_mode = None
         self._demo_mode = 'Hybrid'
+        self._demo_backend = 'supergfxctl'
+        self._backend_confirmation = None
         self._display_confirmation = None
         self._display_reboot_pending = False
         self._demo_display_power = False
@@ -36,8 +38,8 @@ class GpuController(TuningController):
 
     def demo_live(self):
         return {'temperature': '51 °C', 'clock': '1620 MHz', 'power': '36 W', 'fan': '2200 RPM',
-                'mode': self._demo_mode, 'modes': ['Integrated', 'Hybrid', 'Smart', 'Manual'],
-                'backend': 'cardwire', 'access': '', 'mode_gate': '', 'daemon': True,
+                'mode': self._demo_mode, 'modes': ['Integrated', 'Hybrid', 'Smart'] if self._demo_backend == 'cardwire' else ['Integrated', 'Hybrid', 'AsusMuxDgpu'],
+                'backend': self._demo_backend, 'access': '', 'mode_gate': '', 'daemon': True,
                 'display_power': {'available': True, 'supported': True, 'enabled': self._demo_display_power,
                                   'live': False, 'pending': self._demo_display_power,
                                   'message': 'Demo: boot images and driver settings are unchanged.'}}
@@ -65,6 +67,53 @@ class GpuController(TuningController):
                 'firmware_boost': h.read_nv_dynamic_boost(),
                 'firmware_temp': h.read_nv_temp_target(),
                 'display_power': nvidia_boot.read_state() if caps.get('nvidia') else {'available': False}}
+
+    @Slot(str)
+    def changeBackend(self, backend):
+        if self._closed or self.app.busy or backend not in ('supergfxctl', 'cardwire'):
+            return
+        previous = self._live.get('backend')
+        if not previous or backend == previous:
+            return
+        self._backend_confirmation = (backend, previous)
+        self.confirmationRequested.emit('backend',
+            'Switch graphics manager to ' + backend + '? This stops the current manager and starts the new one. '
+            'The new manager can restore its saved graphics mode, which may require a logout or reboot. '
+            'Save your work first. Cardwire requires Wayland and Hybrid mode.')
+
+    def _switch_backend(self, backend, previous):
+        if self.app.demo:
+            self._demo_backend = backend
+            self._demo_mode = 'Hybrid'
+            self._live = self.demo_live()
+            self._status = 'Demo graphics backend selected'
+            self.stateChanged.emit()
+            return
+        def worker():
+            from ... import graphics_backend
+            if self._closed:
+                raise RuntimeError('Controller closed before operation')
+            return graphics_backend.switch_backend(backend, expected=previous)
+        def done(result, error):
+            if self._closed:
+                return
+            self._status = str(error) if error else result
+            if not error:
+                self._live['backend'] = backend
+                self._live['mode'] = ''
+                self._live['modes'] = []
+                self._live['mode_gate'] = 'Refreshing graphics backend…'
+                self._mode_epoch += 1
+                self._mode_confirmation = None
+                self._reboot_pending = False
+                self._probed = False
+                self._last_mode = None
+                self._reapply_after_probe = True
+            self.stateChanged.emit()
+            self.refresh()
+        self._status = 'Switching graphics backend…'
+        self.stateChanged.emit()
+        self.submit('gpu-backend', worker, done)
 
     @Slot(bool)
     def setDisplayPower(self, enabled):
@@ -229,7 +278,13 @@ class GpuController(TuningController):
 
     @Slot(str, bool)
     def confirm(self, action, accepted):
-        if action == 'display-power':
+        if action == 'backend':
+            pending, self._backend_confirmation = self._backend_confirmation, None
+            if accepted and pending:
+                self._switch_backend(*pending)
+            else:
+                self.stateChanged.emit()
+        elif action == 'display-power':
             pending, self._display_confirmation = self._display_confirmation, None
             if accepted and pending is not None:
                 self._set_display_power(pending)
@@ -307,11 +362,13 @@ class GpuController(TuningController):
         self._mode_epoch += 1
         epoch = self._mode_epoch
         def worker():
-            from ... import hardware as h
+            from ... import hardware as h, graphics_backend
             from ...profile_requests import hardware_apply_lock
             with hardware_apply_lock():
                 if self._closed:
                     raise RuntimeError('Controller closed before operation')
+                if graphics_backend.selected_backend() != backend:
+                    raise RuntimeError('Graphics backend changed; refresh and retry.')
                 current = h.read_gpu_mode()
                 if current != previous:
                     raise RuntimeError('Graphics mode changed while the dialog was open; refresh and retry.')

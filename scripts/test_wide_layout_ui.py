@@ -129,6 +129,21 @@ class WideLayoutTests(unittest.TestCase):
         self.keyboard._status='Lighting refreshed';self.keyboard.stateChanged.emit();QTest.qWait(40)
         self.assertTrue(notification.isVisible())
 
+    def test_gpu_backend_selector_routes_both_choices_and_stays_visible(self):
+        root=self.page('gpu')
+        selector=root.findChild(QObject,'graphicsBackendSetting')
+        self.assertIsNotNone(selector)
+        self.assertTrue(selector.isVisible())
+        for backend in ['cardwire', 'supergfxctl']:
+            expr=QQmlExpression(QQmlEngine.contextForObject(selector),selector,"edited('"+backend+"')")
+            expr.evaluate()
+            self.assertFalse(expr.hasError(),expr.error().toString())
+            self.gpu.confirm('backend', True)
+            QTest.qWait(30)
+            self.assertEqual(selector.property('value'),backend)
+            self.assertEqual(self.gpu.live['backend'],backend)
+        self.assertEqual(self.warnings,[])
+
     def test_gpu_display_power_card_fits_its_column(self):
         root=self.page('gpu');card=root.findChild(QObject,'nvidiaDisplayPowerCard')
         self.assertIsNotNone(card)

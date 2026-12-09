@@ -201,6 +201,52 @@ class QtControllerTests(unittest.TestCase):
             controller.reload()
         return controller
 
+    def test_gpu_backend_switch_routes_worker_and_refreshes(self):
+        controller = self.controller(GpuController, {})
+        controller._live = {'backend': 'supergfxctl'}
+        with patch.object(controller, 'refresh') as refresh:
+            controller.changeBackend('cardwire')
+            self.app.submitWrite.assert_not_called()
+            controller.confirm('backend', True)
+            worker, done = self.app.submitWrite.call_args.args[1:]
+            with patch('rogcontrol.graphics_backend.switch_backend', return_value='Switched') as switch:
+                result = worker()
+            switch.assert_called_once_with('cardwire', expected='supergfxctl')
+            done(result, None)
+            self.assertEqual(controller.live['backend'], 'cardwire')
+            refresh.assert_called_once()
+        self.assertIn('Switched', controller.status)
+
+    def test_gpu_backend_demo_does_not_touch_services_or_selection(self):
+        controller = self.controller(GpuController, {})
+        self.app.demo = True
+        controller._live = controller.demo_live()
+        controller.changeBackend('supergfxctl')
+        controller.confirm('backend', True)
+        self.assertEqual(controller.demo_live()['backend'], 'supergfxctl')
+        self.assertNotIn('Smart', controller.demo_live()['modes'])
+        self.app.submitWrite.assert_not_called()
+
+    def test_gpu_backend_cancel_does_not_change_selection_or_services(self):
+        controller = self.controller(GpuController, {})
+        controller._live = {'backend': 'supergfxctl'}
+        controller.changeBackend('cardwire')
+        controller.confirm('backend', False)
+        controller.confirm('backend', True)
+        self.app.submitWrite.assert_not_called()
+        self.assertEqual(controller.live['backend'], 'supergfxctl')
+
+    def test_gpu_backend_failure_does_not_claim_new_backend(self):
+        controller = self.controller(GpuController, {})
+        controller._live = {'backend': 'supergfxctl'}
+        with patch.object(controller, 'refresh'):
+            controller.changeBackend('cardwire')
+            controller.confirm('backend', True)
+            done = self.app.submitWrite.call_args.args[2]
+            done(None, RuntimeError('start refused'))
+        self.assertEqual(controller.live['backend'], 'supergfxctl')
+        self.assertIn('start refused', controller.status)
+
     def test_gpu_name_comes_from_driver_without_querying_gpu(self):
         import tempfile
         from pathlib import Path
