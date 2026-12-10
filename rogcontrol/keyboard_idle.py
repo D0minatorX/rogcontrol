@@ -181,7 +181,8 @@ def run(stop_event):
     try:
         while not stop_event.is_set():
             try:
-                cfg = config.load_config()
+                from . import app_profiles
+                cfg = app_profiles.lighting_config(config.load_config())
                 ac = hardware.is_ac_connected()
                 timeout = timeout_seconds(cfg, ac)
                 if timeout:
@@ -197,6 +198,7 @@ def run(stop_event):
     finally:
         idle.close()
         try:
-            controller.restore(config.load_config())
+            from . import app_profiles
+            controller.restore(app_profiles.lighting_config(config.load_config()))
         except Exception as exc:
             print(f'rogcontrol: keyboard idle restore: {exc}', flush=True)

@@ -309,7 +309,7 @@ def apply_once(config, profile_only=False, force_stock_undervolt=False):
     # See the module docstring for why only one of them is skipped on a
     # profile switch.
     if "kbd_brightness" in config and not profile_only:
-        run_helper("kbd", config["kbd_brightness"])
+        run_helper("kbd", app_profiles.lighting_config(config)["kbd_brightness"])
     if not profile_only:
         ok, message = keyboard_power.apply_saved()
         if not ok:

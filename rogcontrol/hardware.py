@@ -3036,6 +3036,8 @@ def set_profile_kbd_color(cfg, profile_name=None, caps=None, timeout=10):
     One retry, not a loop: this is called from the enforcer's cycle, and a
     keyboard that is genuinely absent must not cost that loop a second per
     pass forever."""
+    from . import app_profiles
+    cfg = app_profiles.lighting_config(cfg)
     args = kbdcolor.profile_color_args(cfg, profile_name, caps)
     if args is None:
         return None

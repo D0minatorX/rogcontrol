@@ -46,6 +46,21 @@ reported, not treated as success. A reachable PPD that rejects a change is not
 bypassed, avoiding competing writers; custom profiles without a stock-mode
 mapping keep their existing behavior.
 
+Per-App Profiles can select installed native apps and Flatpaks by name, choose
+from running apps, or browse for an executable, script, or AppImage. Flatpaks
+match their application ID; AppImages match their original file path, so their
+temporary mount directories do not break profiles. Moving an AppImage requires
+selecting its new location. Launchers that share a single executable may share
+a profile; the running-app picker helps identify what is actually running.
+
+Per-app overrides include keyboard brightness (0 turns it off), firmware
+lighting effects, colors, animation speed, and Profile Color. The background
+enforcer applies overrides while the app runs and restores global lighting on
+exit. RGB overrides require a supported keyboard and a saved global lighting
+mode that can be restored; Ambient cannot be overridden, and Ambient and
+sensor-driven modes are not offered as per-app effects. Inherited settings
+continue to follow the selected global profile.
+
 Export writes everything — every profile, the charge limit, keyboard settings, auto-switch targets, fan RPM calibration — to one JSON file, doubling as a full backup. Import can restore from that backup or merge in a single older profile export.
 
 *Requires: nothing extra — always available.*

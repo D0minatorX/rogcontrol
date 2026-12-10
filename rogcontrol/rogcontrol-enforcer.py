@@ -267,7 +267,7 @@ def _apply_full_profile(config, profile, force_fan_reapply, full):
     # re-assert keyboard state on a timer, because doing so fights the user.
     # Only an actual switch repaints.
     if full:
-        args = kbdcolor.profile_color_args(config)
+        args = kbdcolor.profile_color_args(app_profiles.lighting_config(config))
         if args is not None and args != _last_kbd_color_args:
             _last_kbd_color_args = args
             run_helper(*args)
@@ -792,6 +792,7 @@ def charger_flash(config, event):
     # mode-to-reading mapping is the package's: this chain of branches also
     # existed in the Keyboard page and the hotkey cycler, so a live mode
     # added to one was silently unsupported by the other two.
+    config = app_profiles.lighting_config(config)
     saved_mode = (config.get("kbd_rgb") or {}).get("mode")
     live_reading = hardware.read_live_color_reading(saved_mode)
     plan = kbdcolor.charger_flash_plan(
@@ -1787,6 +1788,22 @@ def apply_app_changes(config, effective, pending):
                 key, *fancurve.curve_to_flat(fans[key]), source="enforcer")
             if ok:
                 remaining.discard(("fans", key))
+    keyboard = effective.get("keyboard", {})
+    if ("keyboard", "brightness") in pending and "brightness" in keyboard:
+        # Idle dimming retains ownership until input wakes the keyboard.
+        from rogcontrol import keyboard_idle
+        if keyboard_idle.is_dimmed() or run_helper(*kbdcolor.kbd_brightness_args(keyboard["brightness"])):
+            remaining.discard(("keyboard", "brightness"))
+    if ("keyboard", "rgb") in pending and "rgb" in keyboard:
+        lighting = dict(config, kbd_rgb=keyboard["rgb"])
+        mode = keyboard["rgb"].get("mode")
+        if mode in kbdcolor.LIVE_COLOUR_MODES:
+            color, _ = hardware.read_live_color(mode)
+            args = kbdcolor.static_args(color) if color else None
+        else:
+            args = kbdcolor.flash_restore_args(lighting)
+        if args and run_helper(*args):
+            remaining.discard(("keyboard", "rgb"))
     return {field for field in remaining if field[1] in effective.get(field[0], {})}
 
 

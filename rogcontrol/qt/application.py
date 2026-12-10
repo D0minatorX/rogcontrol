@@ -102,6 +102,7 @@ def main(argv=None):
     controller.profilesController = profiles
     battery = BatteryController(controller, application)
     keyboard = KeyboardController(controller, application)
+    controller.keyboardController = keyboard
     system = SystemController(controller, application)
     updates = UpdatesController(controller, application)
     for page in (cpu, gpu, fans):
@@ -230,7 +231,7 @@ def main(argv=None):
     if args.self_test:
         # UI self-test intentionally opts out of screen capture, services,
         # config and hardware; each Loader page is built using demo fixtures.
-        sequence = list(controller.tuningPages) + ['keyboard', 'system', 'quick_access']
+        sequence = list(controller.tuningPages) + ['app_profiles', 'keyboard', 'system', 'quick_access']
         def advance():
             if sequence:
                 controller.navigate(sequence.pop(0))

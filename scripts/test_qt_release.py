@@ -61,7 +61,7 @@ MAINTAINED_MODULES = (
     'test_updates',
     'test_wayland_idle',
 )
-ISOLATED_QT_MODULES = ('test_app_profiles', 'test_color_picker_ui', 'test_keyboard_controls_ui', 'test_wide_layout_ui')
+ISOLATED_QT_MODULES = ('test_linux_app_profiles', 'test_app_profiles', 'test_color_picker_ui', 'test_keyboard_controls_ui', 'test_wide_layout_ui')
 
 
 def main():

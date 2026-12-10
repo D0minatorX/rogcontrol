@@ -136,6 +136,22 @@ class KeyboardQtTests(unittest.TestCase):
         save(cfg)
         self.assertEqual(cfg['kbd_brightness'], 2)
 
+    def test_app_brightness_readback_does_not_replace_global_preference(self):
+        c = self.controller
+        c._read_done('settings-keyboard', {'brightness': 0, 'saved_brightness': 3,
+                                         'dimmed': False, 'app_brightness': True}, None)
+        c.persist.assert_not_called()
+        self.assertEqual(c.lighting['brightness'], 0)
+
+    def test_app_start_before_readback_save_preserves_global_brightness(self):
+        c = self.controller
+        c._read_done('settings-keyboard', {'brightness': 1, 'saved_brightness': 3, 'dimmed': False}, None)
+        save = c.persist.call_args.args[0]
+        cfg = {'kbd_brightness': 3}
+        with patch('rogcontrol.app_profiles.brightness_owned', return_value=True):
+            save(cfg)
+        self.assertEqual(cfg['kbd_brightness'], 3)
+
     def test_idle_brightness_is_displayed_without_persisting(self):
         c = self.controller
         c._read_done('settings-keyboard', {'brightness': 0, 'saved_brightness': 3, 'dimmed': True}, None)

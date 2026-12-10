@@ -4,7 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Property, QSize, Signal, Slot
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QColor, QIcon
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtWidgets import QFileDialog
 
@@ -19,13 +19,16 @@ class AppIconProvider(QQuickImageProvider):
 
     def requestPixmap(self, name, size, requested):
         edge = requested.width() if requested.width() > 0 else 48
-        icon = QIcon.fromTheme(name)
+        from urllib.parse import unquote
+        name = unquote(name)
+        icon = QIcon(name) if os.path.isabs(name) else QIcon.fromTheme(name)
         if icon.isNull():
             icon = QIcon.fromTheme('application-x-executable')
         size.setWidth(edge)
         size.setHeight(edge)
-        # A null pixmap makes the QML Image report an error, which shows its glyph fallback.
-        return icon.pixmap(QSize(edge, edge)) if not icon.isNull() else QPixmap()
+        if icon.isNull():
+            icon = QIcon(str(Path(__file__).resolve().parents[2] / 'qml/components/application.svg'))
+        return icon.pixmap(QSize(edge, edge))
 
 
 class AppProfilesController(QObject):
@@ -38,13 +41,64 @@ class AppProfilesController(QObject):
         self._path = ""
         self._draft = {}
         self._dialog = None
+        self._candidates = []
+        self._loading = False
+        self._metadata = {}
+        if hasattr(app, 'runner'):
+            app.runner.finished.connect(self._candidates_done)
         app.configChanged.connect(self.changed.emit)
+        keyboard = getattr(app, 'keyboardController', None)
+        if keyboard:
+            keyboard.stateChanged.connect(self.changed.emit)
         for page in app.tuningPages.values():
             page.stateChanged.connect(self.changed.emit)
 
     paths = Property('QStringList', lambda s: sorted(app_profiles.entries(s.app.config)), notify=changed)
-    apps = Property('QVariantList', lambda s: [{'path': p, 'name': os.path.basename(p)}
-                                               for p in sorted(app_profiles.entries(s.app.config))], notify=changed)
+    apps = Property('QVariantList', lambda s: [dict({'path': p, 'name': app_profiles.app_name(p)},
+                            **s.app.config.get('app_profile_apps', {}).get(p, {}))
+                            for p in sorted(app_profiles.entries(s.app.config))], notify=changed)
+    candidates = Property('QVariantList', lambda s: s._candidates, notify=changed)
+    loading = Property(bool, lambda s: s._loading, notify=changed)
+    displayName = Property(str, lambda s: s._metadata.get('name', app_profiles.app_name(s._path)), notify=changed)
+
+    @Slot(str)
+    def loadCandidates(self, source):
+        if self._loading:
+            return
+        self._loading = True
+        self._candidates = []
+        self.changed.emit()
+        def discover():
+            installed = app_profiles.installed_apps()
+            if source == 'running':
+                metadata = {app['path']: app for app in installed}
+                return [metadata.get(app['path'], app) for app in app_profiles.running_apps()]
+            return installed
+        if hasattr(self.app, 'runner'):
+            self.app.runner.submit('app-candidates', discover)
+        else:
+            self._candidates_done('app-candidates', discover(), None)
+
+    @Slot(str, object, object)
+    def _candidates_done(self, job, result, error):
+        if job != 'app-candidates':
+            return
+        self._loading = False
+        self._candidates = result or []
+        if error:
+            self.app.errorOccurred.emit(str(error))
+        self.changed.emit()
+
+    @Slot(str)
+    def selectCandidate(self, identity):
+        app = next((app for app in self._candidates if app['path'] == identity), None)
+        if app is None or self.app.busy:
+            return
+        self.select(identity)
+        self._metadata = {key: app[key] for key in ('name', 'icon') if key in app}
+        self.changed.emit()
+        self.picked.emit()
+
     path = Property(str, lambda s: s._path, notify=changed)
     rows = Property('QVariantList', lambda s: s._rows(), notify=changed)
 
@@ -68,6 +122,20 @@ class AppProfilesController(QObject):
                 value = values.get(key, inherited if inherited is not None else control.get('points', control.get('default', 0)))
                 rows.append(dict(control, section=section, value=value, overridden=saved,
                                  available=available))
+        from ... import kbdcolor
+        keyboard = base.get('keyboard', {})
+        keyboard_page = getattr(self.app, 'keyboardController', None)
+        caps = keyboard_page._data.get('caps', {}) if keyboard_page else {}
+        for control in [dict(key='brightness', title='Keyboard brightness', kind='number',
+                             min=0, max=3, step=1, unit='', default=2),
+                        dict(key='rgb', title='Keyboard lighting', kind='lighting',
+                             choices=[m for m in kbdcolor.supported_modes(caps)
+                                      if m not in (*kbdcolor.LIVE_COLOUR_MODES, 'Ambient')])]:
+            key = control['key']
+            saved = key in self._draft.get('keyboard', {})
+            available = key in keyboard and (self.app.demo or (caps.get('kbd_rgb') if key == 'rgb' else caps.get('kbd_backlight')))
+            rows.append(dict(control, section='keyboard', overridden=saved, available=bool(available),
+                             value=deepcopy(self._draft.get('keyboard', {}).get(key, keyboard.get(key, {} if key == 'rgb' else 2)))))
         return rows
 
     @Slot()
@@ -76,7 +144,7 @@ class AppProfilesController(QObject):
             return
         dialog = QFileDialog()
         self._dialog = dialog
-        dialog.setWindowTitle('Select an executable')
+        dialog.setWindowTitle('Select an executable, script, or AppImage')
         dialog.setFileMode(QFileDialog.ExistingFile)
         dialog.fileSelected.connect(self.selectExecutable)
         def finished(_):
@@ -91,7 +159,8 @@ class AppProfilesController(QObject):
         if not Path(path).is_file() or not os.access(path, os.X_OK):
             self.app.errorOccurred.emit('Select a file with execute permission.')
             return
-        self.select(path)
+        identity = 'appimage:' + path if path.lower().endswith('.appimage') else path
+        self.select(identity)
         self.picked.emit()
 
     @Slot(str)
@@ -99,6 +168,7 @@ class AppProfilesController(QObject):
         if self.app.busy:
             return
         self._path = path
+        self._metadata = deepcopy(self.app.config.get('app_profile_apps', {}).get(path, {}))
         self._draft = deepcopy(app_profiles.entries(self.app.config).get(path, {}))
         if not isinstance(self._draft, dict):
             self._draft = {}
@@ -113,6 +183,8 @@ class AppProfilesController(QObject):
         values = self._draft.setdefault(section, {})
         if enabled and row['available']:
             values[key] = deepcopy(row['value'])
+            if section == 'keyboard' and key == 'rgb' and not app_profiles.valid_value(section, values[key], key):
+                values[key]['mode'] = 'Static'
         elif not enabled:
             values.pop(key, None)
         self.changed.emit()
@@ -146,6 +218,31 @@ class AppProfilesController(QObject):
                     return
             self._draft[section][key] = round(value * row.get('scale', 1))
             self.changed.emit()
+
+    @Slot(str, str)
+    def setLighting(self, key, value):
+        row = next(r for r in self._rows() if r['section'] == 'keyboard' and r['key'] == 'rgb')
+        if self.app.busy or not row['available'] or not row['overridden']:
+            return
+        rgb = deepcopy(row['value'])
+        if key == 'mode' and value in row['choices']:
+            rgb['mode'] = value
+        elif key == 'speed' and value in ('1', '2', '3'):
+            rgb['speed'] = int(value)
+        elif key in ('color1', 'color2'):
+            color = QColor(value)
+            if not color.isValid():
+                return
+            suffix = '2' if key == 'color2' else ''
+            rgb.update({channel + suffix: component for channel, component in
+                        zip(('r', 'g', 'b'), (color.red(), color.green(), color.blue()))})
+        else:
+            return
+        # A global live mode may seed the draft; choose a firmware mode first.
+        if not app_profiles.valid_value('keyboard', rgb, 'rgb'):
+            return
+        self._draft.setdefault('keyboard', {})['rgb'] = rgb
+        self.changed.emit()
 
     @Slot(str, int, float, float)
     def movePoint(self, key, index, temperature, percent):
@@ -192,10 +289,14 @@ class AppProfilesController(QObject):
                  if section in app_profiles.FIELDS and isinstance(values, dict) and values}
         def mutate(cfg):
             profiles = cfg['app_profiles'] = dict(app_profiles.entries(cfg))
+            metadata = cfg['app_profile_apps'] = dict(cfg.get('app_profile_apps', {}))
             if remove:
                 profiles.pop(path, None)
+                metadata.pop(path, None)
             else:
                 profiles[path] = draft
+                if self._metadata:
+                    metadata[path] = deepcopy(self._metadata)
 
         def done(result, error):
             if error is None:

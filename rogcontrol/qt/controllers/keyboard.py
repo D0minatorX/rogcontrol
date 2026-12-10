@@ -204,10 +204,14 @@ class KeyboardController(SettingsController):
         supported, fn_supported, message = hotkeys.support_status()
         cfg = config.load_config()
         idle = keyboard_idle.support_status()
-        dimmed = keyboard_idle.is_dimmed()
-        brightness = hardware.read_kbd_brightness()
-        dimmed = dimmed or keyboard_idle.is_dimmed()
-        return dict(brightness=brightness if brightness is not None else cfg.get('kbd_brightness', 3),
+        from ... import app_profiles
+        from ...profile_requests import hardware_apply_lock
+        with hardware_apply_lock():
+            dimmed = keyboard_idle.is_dimmed()
+            app_brightness = app_profiles.brightness_owned(cfg)
+            brightness = hardware.read_kbd_brightness()
+            dimmed = dimmed or keyboard_idle.is_dimmed()
+        return dict(app_brightness=app_brightness, brightness=brightness if brightness is not None else cfg.get('kbd_brightness', 3),
                     saved_brightness=cfg.get('kbd_brightness', 3), caps=caps, modes=kbdcolor.supported_modes(caps),
                     hint='' if caps.get('kbd_rgb') else 'RGB detection failed. Install rogauracore or reconnect the keyboard, then retry.',
                     idle=idle, idle_supported=idle != keyboard_idle.UNAVAILABLE, dimmed=dimmed,
@@ -227,11 +231,14 @@ class KeyboardController(SettingsController):
             return
         level = result.get('brightness')
         saved = result.get('saved_brightness')
-        if level is None or result.get('dimmed') or level == saved:
+        if level is None or result.get('dimmed') or result.get('app_brightness') or level == saved:
             return
         # Fn-key changes should survive login; idle dimming must never replace
         # the user's saved brightness. Preserve any edit made since sampling.
         def save(cfg):
+            from ... import app_profiles
+            if app_profiles.brightness_owned(cfg):
+                return
             if cfg.get('kbd_brightness', 3) == saved:
                 cfg['kbd_brightness'] = level
         self.persist(save, silent=True)
@@ -580,7 +587,9 @@ class KeyboardController(SettingsController):
             with hardware_apply_lock():
                 if self._closed or generation != self._ambient_generation:
                     return None
-                mode = config.load_config().get('kbd_rgb', {}).get('mode')
+                from ... import app_profiles
+                fresh = config.load_config()
+                mode = app_profiles.lighting_config(fresh).get('kbd_rgb', {}).get('mode')
                 if mode != expected_mode:
                     return None
                 if mode == 'Ambient':
