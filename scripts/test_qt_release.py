@@ -64,6 +64,7 @@ MAINTAINED_MODULES = (
     'test_setup_events',
     'test_setup_runner',
     'test_setup_state',
+    'test_setup_terminal',
     'test_wayland_idle',
 )
 ISOLATED_QT_MODULES = ('test_setup_window', 'test_linux_app_profiles', 'test_app_profiles', 'test_color_picker_ui', 'test_keyboard_controls_ui', 'test_wide_layout_ui')

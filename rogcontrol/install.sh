@@ -16,7 +16,7 @@ maybe_setup_window() {
     [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] || return 0
     [ -f "$SCRIPT_DIR/setup_window.py" ] || return 0
     check_qt_runtime >/dev/null 2>&1 || return 0
-    if python3 "$SCRIPT_DIR/setup_window.py" "$SCRIPT_DIR/install.sh" --detach; then
+    if python3 "$SCRIPT_DIR/setup_window.py" "$SCRIPT_DIR/install.sh" --detach --terminal-shell-pid "$PPID"; then
         exit 0
     fi
     # Startup failed before installation; retain the working terminal path.

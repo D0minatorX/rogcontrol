@@ -253,7 +253,9 @@ class SetupWindowTests(unittest.TestCase):
         with patch('rogcontrol.setup_window.Path.read_text', side_effect=lambda *a, **k: '0::/terminal.service' if str(a[0]) == '/proc/self/cgroup' else 'ready', autospec=True), \
              patch('rogcontrol.setup_window.shutil.which', return_value='/usr/bin/systemd-run'), \
              patch('rogcontrol.setup_window.subprocess.Popen', side_effect=spawn), \
-             patch.dict(os.environ, {'WAYLAND_DISPLAY': 'wayland-7'}):
-            self.assertEqual(detach_setup([str(self.script), '--demo']), 0)
+             patch.dict(os.environ, {'WAYLAND_DISPLAY': 'wayland-7'}), \
+             patch('rogcontrol.setup_window.schedule_terminal_close') as close_terminal:
+            self.assertEqual(detach_setup([str(self.script), '--demo'], terminal_shell_pid=123), 0)
+            close_terminal.assert_called_once_with(123, os.getppid())
         self.assertEqual(commands[0][:2], ['systemd-run', '--user'])
         self.assertIn('--setenv=WAYLAND_DISPLAY=wayland-7', commands[0])

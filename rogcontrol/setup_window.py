@@ -20,8 +20,10 @@ from PySide6.QtQuickControls2 import QQuickStyle
 
 if __package__:
     from .setup_state import SetupState
+    from .setup_terminal import schedule_terminal_close
 else:
     from setup_state import SetupState
+    from setup_terminal import schedule_terminal_close
 
 
 def setup_cleanup_root(script_path):
@@ -301,7 +303,7 @@ class SetupController(QObject):
             return False
 
 
-def detach_setup(arguments, timeout=10):
+def detach_setup(arguments, timeout=10, terminal_shell_pid=None):
     """Release a dedicated terminal only after the standalone window is ready."""
     with tempfile.TemporaryDirectory(prefix='rogcontrol-setup-ready-') as folder:
         ready = Path(folder) / 'ready'
@@ -317,6 +319,8 @@ def detach_setup(arguments, timeout=10):
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
                 if ready.exists() and ready.read_text() == 'ready':
+                    if terminal_shell_pid:
+                        schedule_terminal_close(terminal_shell_pid, os.getppid())
                     return 0
                 if process.poll() is not None:
                     break
@@ -342,11 +346,12 @@ def main(argv=None):
     parser.add_argument('--update-app-pid', type=int)
     parser.add_argument('--detach', action='store_true')
     parser.add_argument('--ready-path', help=argparse.SUPPRESS)
+    parser.add_argument('--terminal-shell-pid', type=int, help=argparse.SUPPRESS)
     parser.add_argument('--cleanup-staging', action='store_true')
     arguments = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(arguments)
     if args.detach:
-        return detach_setup([value for value in arguments if value != '--detach'])
+        return detach_setup([value for value in arguments if value != '--detach'], terminal_shell_pid=args.terminal_shell_pid)
     script = Path(args.installer).resolve()
     if not script.is_file():
         parser.error('installer does not exist')
