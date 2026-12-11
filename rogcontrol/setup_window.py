@@ -113,6 +113,7 @@ class SetupController(QObject):
     installerPath = Property(str, lambda s: str(s.script), constant=True)
     device = Property('QVariantMap', lambda s: dict(s.state.device), notify=changed)
     items = Property('QVariantList', lambda s: list(s.state.items), notify=changed)
+    currentItemIndex = Property(int, lambda s: s.state.current_item_index, notify=changed)
     phase = Property(str, lambda s: s.state.phase or 'Review', notify=changed)
     status = Property(str, lambda s: s.state.status or 'Ready to install', notify=changed)
     log = Property(str, lambda s: s.state.log, notify=changed)

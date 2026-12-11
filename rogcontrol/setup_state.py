@@ -67,6 +67,7 @@ class SetupState:
         self.code = None
         self._buffer = ''
         self._active = None
+        self.current_item_index = -1
 
     @property
     def warnings(self):
@@ -94,6 +95,7 @@ class SetupState:
                 if item is None:
                     item = {}
                     self.items.append(item)
+                self.current_item_index = self.items.index(item)
                 item.update(key=key, label=label, status=status, detail=detail)
                 self._active = item if status in ('working', 'downloading', 'building', 'installing') else None
                 if status in ('warning', 'failed'):

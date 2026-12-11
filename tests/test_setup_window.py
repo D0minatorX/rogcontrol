@@ -143,6 +143,37 @@ class SetupWindowTests(unittest.TestCase):
         self.assertFalse(marker.exists())
         demo.deleteLater()
 
+    def test_progress_scrolls_to_active_step_in_real_qml(self):
+        from PySide6.QtCore import QObject
+        engine = QQmlApplicationEngine()
+        engine.rootContext().setContextProperty('setup', self.controller)
+        engine.load(QUrl.fromLocalFile(str(Path(__file__).parents[1] / 'rogcontrol/qml/Setup.qml')))
+        window = engine.rootObjects()[0]
+        window.setProperty('height', 650)
+        view = window.findChild(QObject, 'setupItems')
+        self.controller._busy = True
+        for i in range(35):
+            self.controller.state.feed(f'@ROGSETUP\titem\tp{i}\tPackage {i}\tqueued\tWaiting\n')
+        def progress(index, status):
+            self.controller.state.feed(f'@ROGSETUP\titem\tp{index}\tPackage {index}\t{status}\tChecking dependency\n')
+            self.controller.changed.emit()
+            deadline = time.monotonic() + .3
+            while time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(.005)
+        try:
+            progress(0, 'checking')
+            top = view.property('contentY')
+            progress(30, 'installing')
+            self.assertGreater(view.property('contentY'), top + 300)
+            progress(2, 'checking')
+            self.assertLess(view.property('contentY'), top + 300)
+        finally:
+            self.controller._busy = False
+            window.close()
+            engine.deleteLater()
+            self.app.processEvents()
+
     def test_qml_loads_with_real_controller(self):
         engine = QQmlApplicationEngine()
         engine.rootContext().setContextProperty('setup', self.controller)

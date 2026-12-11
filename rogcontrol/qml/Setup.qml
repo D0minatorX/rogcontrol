@@ -148,6 +148,16 @@ ApplicationWindow {
                         ListView {
                             id: packageList; objectName: "setupItems"
                             clip: true; model: setup.items; spacing: 0
+                            function followProgress() {
+                                if (!setup.busy || setup.currentItemIndex < 0 || setup.currentItemIndex >= count)
+                                    return
+                                forceLayout()
+                                positionViewAtIndex(setup.currentItemIndex, ListView.Contain)
+                            }
+                            Connections {
+                                target: setup
+                                function onChanged() { Qt.callLater(packageList.followProgress) }
+                            }
                             delegate: Rectangle {
                                 id: itemRow
                                 required property var modelData
