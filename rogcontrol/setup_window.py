@@ -122,6 +122,7 @@ class SetupController(QObject):
     reboot = Property(bool, lambda s: bool(s.state.reboot), notify=changed)
     needsAttention = Property(bool, lambda s: s.state.status in ('failed', 'required runtime failed'), notify=changed)
     canLaunch = Property(bool, lambda s: s.state.code == 0 and not s.state.reboot and not s.needsAttention, notify=changed)
+    warningMessages = Property('QVariantList', lambda s: s.state.warnings, notify=changed)
     stage = Property(int, lambda s: s._stage, notify=changed)
 
     def result_code(self):
@@ -236,8 +237,24 @@ class SetupController(QObject):
         self.changed.emit()
         if self.update_pid and self.canLaunch and not self._reopened:
             self._reopened = self.launch()
+        if not self.demo:
+            self._record_result()
         if not self.demo and self.state.status == 'complete' and not self.state.warnings and not self.state.reboot:
             self.close_timer.start()
+
+    def _record_result(self):
+        try:
+            folder = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'rogcontrol'
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / 'setup-last-result.json'
+            result = dict(installer=str(self.script), status=self.state.status, code=self.state.code,
+                          reboot=self.state.reboot, warnings=self.state.warnings, items=self.state.items,
+                          log=self.state.log)
+            fd = os.open(path, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, 'w') as stream:
+                json.dump(result, stream, indent=2)
+        except OSError:
+            pass
 
     def _process_error(self, error):
         if error == QProcess.FailedToStart:

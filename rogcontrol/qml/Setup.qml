@@ -119,7 +119,7 @@ ApplicationWindow {
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 6
                 SmallText { text: setup.demoMode ? "DESIGN PREVIEW · NO SYSTEM CHANGES" : "INSTALLATION / " + setup.phase.toUpperCase(); color: colors.accent; font.letterSpacing: 1.5 }
-                LabelText { text: setup.busy ? "Getting everything ready." : setup.needsAttention ? "Setup needs attention." : setup.exitCode === 0 ? (setup.reboot ? "One reboot to go." : "Installation finished.") : setup.exitCode > 0 ? "Setup needs attention." : "Ready to set up ROG Control."; font.pixelSize: win.narrow ? 23 : 27; font.bold: true; Layout.fillWidth: true }
+                LabelText { text: setup.busy ? "Getting everything ready." : setup.needsAttention ? "Setup needs attention." : setup.exitCode === 0 ? (setup.reboot ? "One reboot to go." : setup.warningMessages.length ? "Finished — review warnings." : "Installation finished.") : setup.exitCode > 0 ? "Setup needs attention." : "Ready to set up ROG Control."; font.pixelSize: win.narrow ? 23 : 27; font.bold: true; Layout.fillWidth: true }
                 SmallText { text: setup.busy && setup.status === "running" ? "Installed packages are reused. Only missing components are added." : setup.status; Layout.fillWidth: true }
                 SmallText { visible: win.narrow; text: (setup.device.model || "Linux device") + " · " + (setup.device.os || "") + "\n" + (setup.device.cpu || "") + "\n" + (setup.device.gpu || "") + "\nInstalled " + (setup.device.installed_version || "—") + " → " + (setup.device.version || "—"); Layout.fillWidth: true }
             }
@@ -185,6 +185,11 @@ ApplicationWindow {
                 }
             }
             SmallText { visible: setup.reboot; text: "Reboot to activate layered packages, then run:\nbash \"" + setup.installerPath + "\""; color: "#e6bc7e"; Layout.fillWidth: true }
+            SmallText {
+                visible: !setup.busy && setup.exitCode >= 0 && setup.warningMessages.length > 0
+                text: "Setup stayed open because:\n• " + setup.warningMessages.slice(0, 3).join("\n• ")
+                color: "#e6bc7e"; Layout.fillWidth: true
+            }
             SetupButton { text: win.showLog ? "Hide installation log" : "View installation log"; onClicked: win.showLog = !win.showLog }
             ScrollView {
                 visible: win.showLog; Layout.fillWidth: true; Layout.preferredHeight: 130; contentWidth: availableWidth

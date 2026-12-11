@@ -102,3 +102,19 @@ class SetupStateTests(unittest.TestCase):
         failed.feed('@ROGSETUP\titem\tpackages\tPackages\tworking\tPreparing\n')
         failed.finish(2)
         self.assertEqual(failed.items[0]['status'], 'failed')
+
+    def test_resolved_item_warning_does_not_block_clean_finish(self):
+        state = SetupState(self.tmp_path / 'install.sh')
+        state.feed('@ROGSETUP\titem\tpkg\tDependency\twarning\tMissing\n')
+        state.feed('@ROGSETUP\titem\tpkg\tDependency\tinstalled\tVerified\n')
+        state.finish(0)
+        self.assertEqual(state.status, 'complete')
+        self.assertEqual(state.warnings, [])
+
+    def test_terminal_carriage_return_does_not_hide_final_dependency_status(self):
+        state = SetupState(self.tmp_path / 'install.sh')
+        state.feed('@ROGSETUP\titem\tpkg\tDependency\tworking\t\r\n')
+        state.feed('Package progress 100%\r@ROGSETUP\titem\tpkg\tDependency\tinstalled\tVerified\r\n')
+        state.finish(0)
+        self.assertEqual(state.status, 'complete')
+        self.assertEqual(state.items[0]['status'], 'installed')

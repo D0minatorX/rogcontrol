@@ -606,7 +606,7 @@ elif [ "$PM_HOST" = none ]; then
     # costs a feature, not the install -- attempted automatically rather than
     # just printed, same as the Qt package layering above, but errors are warned
     # past instead of fatal.
-    warn "Missing: ${missing_names[*]}"
+    say "Missing packages to install: ${missing_names[*]}"
     if [ ${#missing_pkgs[@]} -gt 0 ]; then
         step "Layering optional packages with rpm-ostree"
         echo "  This is an atomic/ostree system: ${OS_NAME:-unknown}"
@@ -629,7 +629,7 @@ elif [ "$PM_HOST" = none ]; then
         done
     fi
 else
-    warn "Missing: ${missing_names[*]}"
+    say "Missing packages to install: ${missing_names[*]}"
     if [ ${#missing_pkgs[@]} -gt 0 ] && [ "$PM" != unknown ]; then
         echo "  Will install: ${missing_pkgs[*]}"
         install_optional_packages "${missing_pkgs[@]}"

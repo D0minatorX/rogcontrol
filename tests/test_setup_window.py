@@ -21,6 +21,9 @@ class SetupWindowTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        environment = patch.dict(os.environ, {'XDG_STATE_HOME': self.tmp.name})
+        environment.start()
+        self.addCleanup(environment.stop)
         self.script = Path(self.tmp.name) / 'install.sh'
         self.script.write_text("printf '@ROGSETUP\\titem\\ttest\\tTest dependency\\tpresent\\tAlready installed\\n'\nexit 0\n")
         self.controller = SetupController(self.script)
@@ -78,6 +81,7 @@ class SetupWindowTests(unittest.TestCase):
 
     def test_only_clean_completion_requests_close(self):
         for body, closes in [("exit 0\n", True),
+                             ("printf '@ROGSETUP\\titem\\tpkg\\tPackage\\twarning\\tMissing\\n\\r@ROGSETUP\\titem\\tpkg\\tPackage\\tinstalled\\tVerified\\n'\n", True),
                              ("printf '@ROGSETUP\\titem\\tx\\tOptional\\twarning\\tMissing\\n'\n", False),
                              ("printf '@ROGSETUP\\treboot\\t1\\n'\n", False),
                              ("exit 2\n", False), ("echo 'error: package operation failed'\nexit 0\n", False)]:

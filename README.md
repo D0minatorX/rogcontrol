@@ -558,7 +558,10 @@ settings, and calibration are kept.
 Run `./install.sh` from the newer version. On a graphical desktop it opens the same
 setup window with its own title bar and window controls. Setup detaches once its
 window is ready, allowing a dedicated installer terminal to exit. An existing
-interactive terminal stays open. If the window cannot start, installation continues
+interactive terminal stays open. To replace that shell and close its terminal tab
+cleanly after setup opens, run `exec bash ./install.sh` instead (without background
+jobs in that shell). Setup never kills the terminal emulator or unrelated tabs.
+If the window cannot start, installation continues
 in the terminal. If Qt is missing, the terminal first bootstraps the required runtime;
 atomic systems may require a reboot before the window is available. Use
 `./install.sh --cli` for the terminal installer, which is also used without a

@@ -57,7 +57,8 @@ class SetupState:
         self.phase = ''
         self.status = 'ready'
         self.log = ''
-        self.warnings = []
+        self._messages = []
+        self._item_warnings = {}
         self.pending_prompt = ''
         self.prompt = ''
         self.prompt_question = ''
@@ -67,11 +68,20 @@ class SetupState:
         self._buffer = ''
         self._active = None
 
+    @property
+    def warnings(self):
+        messages = self._messages + [text for values in self._item_warnings.values() for text in values]
+        return list(dict.fromkeys(messages))
+
     def clear_prompt(self):
         self.pending_prompt = self.prompt = self.prompt_question = ''
 
     def _line(self, line):
         line = re.sub(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))', '', line)
+        marker = line.find('@ROGSETUP\t')
+        if marker > 0:
+            self._line(line[:marker])
+            line = line[marker:]
         if line.startswith('@ROGSETUP\t'):
             fields = line.rstrip('\r').split('\t')
             kind = fields[1] if len(fields) > 1 else ''
@@ -86,8 +96,10 @@ class SetupState:
                     self.items.append(item)
                 item.update(key=key, label=label, status=status, detail=detail)
                 self._active = item if status in ('working', 'downloading', 'building', 'installing') else None
-                if status in ('warning', 'failed') and detail not in self.warnings:
-                    self.warnings.append(detail)
+                if status in ('warning', 'failed'):
+                    self._item_warnings.setdefault(key, []).append(detail)
+                elif status in ('present', 'installed'):
+                    self._item_warnings.pop(key, None)
             elif kind == 'prompt' and len(fields) >= 4:
                 self.pending_prompt, self.prompt = fields[2:4]
                 self.prompt_question = self.prompt
@@ -95,7 +107,10 @@ class SetupState:
                 self.reboot = fields[2] == '1'
             return
         if re.search(r'\b(?:warn(?:ing)?|error|fatal)\s*:', line, re.I) and line not in self.warnings:
-            self.warnings.append(line)
+            if self._active is not None:
+                self._item_warnings.setdefault(self._active['key'], []).append(line)
+            else:
+                self._messages.append(line)
         self.log = (self.log + line + '\n')[-LIMIT:]
         if self._active is not None:
             for pattern, status in ((r'\b(downloading|retrieving)\b', 'downloading'),
@@ -106,7 +121,7 @@ class SetupState:
                     break
 
     def feed(self, text):
-        self._buffer += text
+        self._buffer += text.replace('\r', '\n')
         # Password markers may be split across reads and have no final newline.
         if MARKER in self._buffer:
             self._buffer = self._buffer.replace(MARKER, '')
@@ -127,7 +142,7 @@ class SetupState:
                 item['status'] = 'failed' if code else 'warning'
                 item['detail'] = 'Setup stopped before this operation was verified'
                 if not code:
-                    self.warnings.append(item['detail'])
+                    self._item_warnings.setdefault(item['key'], []).append(item['detail'])
         if any(item['key'] == 'qt' and item['status'] == 'failed' for item in self.items):
             self.status = 'required runtime failed'
         elif code:
