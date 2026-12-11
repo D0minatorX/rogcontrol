@@ -118,3 +118,22 @@ class SetupStateTests(unittest.TestCase):
         state.finish(0)
         self.assertEqual(state.status, 'complete')
         self.assertEqual(state.items[0]['status'], 'installed')
+
+    def test_gtk_theme_diagnostics_are_logged_without_blocking_success(self):
+        lines = [f"(python3:1231330): Gtk-WARNING **: 22:10:10.547: Theme parsing error: gtk.css:{line}:16: '{prop}' is not a valid property name"
+                 for line, prop in [(1959, 'border-spacing'), (3272, '-gtk-icon-size'), (3286, '-gtk-icon-size')]]
+        state = SetupState(self.tmp_path / 'install.sh')
+        state.feed('\n'.join(lines) + '\n')
+        state.finish(0)
+        self.assertEqual(state.status, 'complete')
+        self.assertEqual(state.warnings, [])
+        self.assertTrue(all(line in state.log for line in lines))
+
+    def test_theme_filter_preserves_real_gtk_errors_and_installer_warnings(self):
+        state = SetupState(self.tmp_path / 'install.sh')
+        state.feed('(python3:12): Gtk-WARNING **: Cannot open display\n')
+        state.feed('error: package operation failed\n')
+        state.feed('@ROGSETUP\titem\tinstaller\tInstaller\twarning\tTheme parsing error: failed component\n')
+        state.finish(0)
+        self.assertEqual(len(state.warnings), 3)
+        self.assertEqual(state.status, 'complete with warnings')

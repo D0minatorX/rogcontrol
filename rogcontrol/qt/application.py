@@ -1,9 +1,11 @@
 """Qt desktop, scoped single-instance IPC, and safe fixture preview."""
 import argparse
-import hashlib
 import os
 from pathlib import Path
 import sys
+
+
+from .ipc import instance_name, quit_existing
 
 
 def main(argv=None):
@@ -26,6 +28,8 @@ def main(argv=None):
         parser.error('--live-readings is only needed with --demo')
     if args.screenshot and not args.demo:
         parser.error('--screenshot requires --demo')
+    if args.quit and not args.demo:
+        return quit_existing()
     try:
         from PySide6.QtCore import QTimer, QLockFile, QStandardPaths, QLocale
         from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -66,8 +70,7 @@ def main(argv=None):
         application.setWindowIcon(QIcon(str(icon_path)))
     action = next((name for name in ('quit', 'toggle', 'show', 'hide', 'minimized') if getattr(args, name)), 'show')
     # Demo runs cannot hide or quit the actual application.
-    scope = hashlib.sha256((str(os.getuid()) + os.environ.get('WAYLAND_DISPLAY', os.environ.get('DISPLAY', ''))).encode()).hexdigest()[:16]
-    name = 'rogcontrol-qt-' + scope
+    name = instance_name()
     server = lock = None
     if not args.demo:
         socket = QLocalSocket()

@@ -54,7 +54,7 @@ stop_running_app() {
     [ "${#app_pids[@]}" -gt 0 ] || return 0
     [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] || die "ROG Control is running; quit it from its graphical session before installing."
     [ -x "$HOME/.local/bin/rogcontrol" ] || die "ROG Control is running but its launcher is unavailable; quit it before installing."
-    "$HOME/.local/bin/rogcontrol" --quit || die "Could not ask ROG Control to quit."
+    python3 "$SCRIPT_DIR/qt/ipc.py" --quit || die "Could not ask ROG Control to quit."
     for ((attempt=0; attempt<100; attempt++)); do
         alive=0
         for pid in "${app_pids[@]}"; do

@@ -106,7 +106,10 @@ class SetupState:
             elif kind == 'reboot' and len(fields) >= 3:
                 self.reboot = fields[2] == '1'
             return
-        if re.search(r'\b(?:warn(?:ing)?|error|fatal)\s*:', line, re.I) and line not in self.warnings:
+        # Desktop theme CSS diagnostics are not failed installer operations.
+        # Keep them in the log; all other errors and structured warnings remain.
+        theme_diagnostic = re.search(r'\bGtk-WARNING\b.*Theme parsing error:', line)
+        if not theme_diagnostic and re.search(r'\b(?:warn(?:ing)?|error|fatal)\s*:|\bGtk-(?:WARNING|CRITICAL)\b', line, re.I) and line not in self.warnings:
             if self._active is not None:
                 self._item_warnings.setdefault(self._active['key'], []).append(line)
             else:

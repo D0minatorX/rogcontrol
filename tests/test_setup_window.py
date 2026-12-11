@@ -242,6 +242,37 @@ class SetupWindowTests(unittest.TestCase):
         controller.quit_process.waitForFinished(1000)
         controller.deleteLater()
 
+    def test_quit_command_uses_ipc_without_initializing_gui(self):
+        import hashlib
+        import subprocess
+        import sys
+        from PySide6.QtNetwork import QLocalServer
+        display = 'rogcontrol-test-' + Path(self.tmp.name).name
+        scope = hashlib.sha256((str(os.getuid()) + display).encode()).hexdigest()[:16]
+        server = QLocalServer()
+        self.assertTrue(server.listen('rogcontrol-qt-' + scope))
+        self.addCleanup(server.close)
+        env = dict(os.environ, WAYLAND_DISPLAY=display, QT_QPA_PLATFORM='nonexistent-test-platform')
+        for command in ([sys.executable, '-m', 'rogcontrol', '--quit'],
+                        [sys.executable, str(Path(__file__).parents[1] / 'rogcontrol/qt/ipc.py'), '--quit']):
+            process = subprocess.Popen(command, env=env,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                server.waitForNewConnection(3000)
+                self.assertTrue(server.hasPendingConnections())
+                peer = server.nextPendingConnection()
+                if not peer.bytesAvailable():
+                    peer.waitForReadyRead(1000)
+                self.assertEqual(bytes(peer.readAll()), b'quit\n')
+                output, errors = process.communicate(timeout=5)
+                self.assertEqual(process.returncode, 0, errors.decode())
+                self.assertNotIn(b'Gtk-WARNING', errors)
+                peer.close()
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate()
+
     def test_detached_window_is_isolated_from_terminal_service(self):
         from rogcontrol.setup_window import detach_setup
         from types import SimpleNamespace
