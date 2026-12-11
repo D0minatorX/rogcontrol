@@ -90,16 +90,18 @@ POLL_SECONDS = 5
 QUIT_EXIT_CODE = 42
 _PACKAGE = Path(rogcontrol.__file__).resolve().parent
 _ICON_DIR = Path.home() / '.local/share/icons/hicolor/256x256/apps'
-PROFILE_ICON_NAMES = {'Quiet': 'rogcontrol-quiet.png',
-                      'Balanced Power': 'rogcontrol-balanced.png',
-                      'Balanced Performance': 'rogcontrol-balanced.png',
-                      'Performance': 'rogcontrol-Performance.png'}
+PROFILE_ICON_NAMES = {
+    'Quiet': 'rogcontrol-quiet-symbolic.svg',
+    'Balanced Power': 'rogcontrol-balanced-power-symbolic.svg',
+    'Balanced Performance': 'rogcontrol-balanced-performance-symbolic.svg',
+    'Performance': 'rogcontrol-performance-symbolic.svg',
+}
 DEFAULT_TRAY_ICON = 'rogcontrol-Performance.png'
 
 
 def icon_for_profile(name):
     filename = PROFILE_ICON_NAMES.get(name, DEFAULT_TRAY_ICON)
-    for directory in (_PACKAGE, _ICON_DIR):
+    for directory in (_PACKAGE / 'gnome-tray/rogcontrol-icons', _PACKAGE, _ICON_DIR):
         for candidate in (filename, DEFAULT_TRAY_ICON):
             path = directory / candidate
             if path.is_file():

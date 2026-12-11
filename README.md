@@ -272,7 +272,7 @@ A switch for the boot chime, remembered so a boot-apply service can restore it a
 - Bundled interface icons that stay consistent when the desktop icon pack changes
 - System, Light, and Dark appearance under **System → Appearance**, saved between launches
 - Live RAM and VRAM use on the overview page
-- A Qt tray icon that shows and switches the active profile (requires a desktop tray host)
+- A Qt tray icon that shows and switches the active profile (requires a desktop tray host). On GNOME with Status Tray, the existing menu uses a native glass profile grid with system colours, profile symbols, and open/quit buttons. Its click preferences stay unchanged. Log out and back in after first installing this layout so GNOME loads the updated menu renderer.
 - Optional ASUS button assignments and software Fn Lock, plus commands for custom desktop shortcuts (see [Keyboard shortcuts](#keyboard-shortcuts))
 - Desktop notifications for background events (needs `libnotify`)
 - Profiles and app preferences live in `~/.config/rogcontrol.json`; system-wide NVIDIA boot options live in `/etc/modprobe.d/`.

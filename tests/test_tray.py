@@ -31,6 +31,26 @@ assert all(os.environ.get(k) == before.get(k) for k in ('XDG_CONFIG_HOME', 'GTK_
             capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_profiles_have_distinct_tray_symbols_and_poll_updates_selection(self):
+        self.run_tray_code('''app = m['QApplication']([])
+names = ['Quiet', 'Balanced Power', 'Balanced Performance', 'Performance']
+paths = [m['icon_for_profile'](name) for name in names]
+assert len(set(paths)) == 4, paths
+cfg = {'current_profile': names[0], 'profiles': dict.fromkeys(names, {})}
+with patch.object(m['config_mod'], 'load_config', return_value=cfg), patch.object(m['config_mod'], 'config_mtime', return_value=1), patch.object(m['QSystemTrayIcon'], 'isSystemTrayAvailable', return_value=False), patch.object(m['gamescope'], 'tray_blocked', return_value=False), patch.object(m['profile_requests'], 'request_profile') as request:
+    tray = m['Tray']()
+    images = []
+    for i, name in enumerate(names):
+        cfg['current_profile'] = name
+        with patch.object(m['config_mod'], 'config_mtime', return_value=i+2):
+            tray._poll()
+        assert name in tray.indicator.toolTip()
+        images.append(tray.indicator.icon().pixmap(32,32).toImage())
+    assert all(images[i] != images[j] for i in range(4) for j in range(i))
+    request.assert_not_called()
+    tray.stop()
+''')
+
     def test_service_entry_blocks_gamescope_before_any_qt_import(self):
         code = f'''import builtins, os, runpy
 from unittest.mock import patch

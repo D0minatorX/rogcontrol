@@ -102,6 +102,10 @@ say "Services stopped and disabled, app and tray closed"
 step "Removing files"
 # The package directory holds nothing but installed code -- settings live in
 # ~/.config/rogcontrol.json, which this only touches under --purge.
+if [ -f "$HOME/.local/lib/rogcontrol/status_tray_compat.py" ]; then
+    python3 "$HOME/.local/lib/rogcontrol/status_tray_compat.py" --remove \
+        || warn "Could not remove the native tray layout from Status Tray"
+fi
 rm -rf "$HOME"/.local/lib/rogcontrol
 rm -f "$HOME"/.local/bin/rogcontrol \
       "$HOME"/.local/bin/rogcontrol-tray \

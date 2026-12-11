@@ -933,7 +933,7 @@ fi
 
 LIBDIR="$HOME/.local/lib/rogcontrol"
 rm -rf "$LIBDIR"
-mkdir -p "$LIBDIR/qt" "$LIBDIR/qml"
+mkdir -p "$LIBDIR/qt" "$LIBDIR/qml" "$LIBDIR/gnome-tray"
 for f in "$SCRIPT_DIR"/*.py; do
     # rogcontrol-*.py are the standalone executables sitting in the same
     # directory. They are not part of the package (and are not even importable
@@ -941,7 +941,7 @@ for f in "$SCRIPT_DIR"/*.py; do
     case "$(basename "$f")" in rogcontrol-*) continue ;; esac
     install -m 644 "$f" "$LIBDIR/"
 done
-for sub in qt qml; do
+for sub in qt qml gnome-tray; do
     cp -R "$SCRIPT_DIR/$sub/." "$LIBDIR/$sub/"
 done
 find "$LIBDIR" -type d -name __pycache__ -prune -exec rm -rf {} +
@@ -1271,6 +1271,9 @@ gnome)
     elif [ "$tray_host" = 0 ]; then
         warn "No tray icon extension - only the tray icon is missing; add one from extensions.gnome.org"
     fi
+    # Replace only ROG Control's menu layout; keep the host's click preferences.
+    python3 "$LIBDIR/status_tray_compat.py" \
+        || warn "Native tray layout could not be installed; standard menu kept"
     ;;
 kde)
     say "KDE Plasma shows tray icons natively - no extension needed"
