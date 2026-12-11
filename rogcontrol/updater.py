@@ -5,6 +5,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -165,6 +166,64 @@ UPDATE_TERMINALS = (
 )
 
 
+def _service_owned():
+    """Whether stopping the app service would also kill an ordinary child."""
+    try:
+        with open('/proc/self/cgroup') as cgroup:
+            return any(line.rstrip().endswith('.service') for line in cgroup)
+    except OSError:
+        return False
+
+
+def launch_update_setup(install_sh_path, status_path=None, app_pid=None,
+                        cleanup_staging=False):
+    """Hand staged source to its independent setup window; Bash owns replacement."""
+    script = os.path.abspath(install_sh_path)
+    window = os.path.join(os.path.dirname(script), 'setup_window.py')
+    if not os.path.isfile(window):
+        return launch_update_terminal(install_sh_path, status_path, app_pid=app_pid,
+                                      cleanup_staging=cleanup_staging)
+    if cleanup_staging:
+        candidate = os.path.realpath(os.path.dirname(script))
+        temporary_root = os.path.realpath(tempfile.gettempdir())
+        while candidate != os.path.dirname(candidate):
+            if (os.path.dirname(candidate) == temporary_root
+                    and os.path.basename(candidate).startswith('rogcontrol-update-')):
+                info = os.stat(candidate)
+                if info.st_uid == os.getuid() and not info.st_mode & 0o022:
+                    break
+            candidate = os.path.dirname(candidate)
+        else:
+            return False, 'Refusing setup cleanup outside private update staging.'
+    command = [sys.executable, window, script]
+    if status_path is not None:
+        command.extend(['--status-path', str(status_path)])
+    if cleanup_staging:
+        command.append('--cleanup-staging')
+    if _service_owned():
+        if shutil.which('systemd-run') is None:
+            return False, 'Cannot isolate setup from the application service.'
+        launcher = ['systemd-run', '--user', '--collect', '--wait',
+                    '--service-type=exec', '--quiet']
+        for key in ('DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR',
+                    'DBUS_SESSION_BUS_ADDRESS', 'XDG_SESSION_TYPE',
+                    'XDG_CURRENT_DESKTOP', 'PATH'):
+            if key in os.environ:
+                launcher.append(f'--setenv={key}={os.environ[key]}')
+        command = launcher + ['--'] + command
+    try:
+        process = subprocess.Popen(command, start_new_session=True)
+        try:
+            result = process.wait(timeout=0.3)
+            if result != 0:
+                return False, f'Setup window did not start (exit {result}).'
+        except subprocess.TimeoutExpired:
+            pass
+        return True, None
+    except OSError as exc:
+        return False, f'Could not start setup window: {exc}'
+
+
 def launch_update_terminal(install_sh_path, status_path=None, app_pid=None,
                            cleanup_staging=False):
     """Open a terminal running the staged installer. Returns ``(ok, message)``.
@@ -234,11 +293,7 @@ def launch_update_terminal(install_sh_path, status_path=None, app_pid=None,
     # setsid/start_new_session only detaches Unix signals; it does not leave
     # the tray's systemd cgroup. The installer stops that tray, which would
     # otherwise kill its own terminal halfway through the update.
-    try:
-        with open('/proc/self/cgroup') as cgroup:
-            service_owned = any(line.rstrip().endswith('.service') for line in cgroup)
-    except OSError:
-        service_owned = False
+    service_owned = _service_owned()
     terminal_launcher = []
     if service_owned:
         if shutil.which('systemd-run') is None:

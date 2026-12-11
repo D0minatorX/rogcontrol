@@ -17,7 +17,7 @@ class InstallerTests(unittest.TestCase):
         section = source.split('# Ensure both graphics backends are available.', 1)[1].split('# Record the choice', 1)[0]
         for supergfx, cardwire in [(False, False), (False, True), (True, False), (True, True)]:
             with self.subTest(supergfx=supergfx, cardwire=cardwire):
-                shell = 'set -eu\nstep() { :; }\ndie() { echo "$*"; exit 1; }\n'
+                shell = f'source "{INSTALLER.parent / "setup_events.sh"}"\n' + 'set -eu\nstep() { :; }\ndie() { echo "$*"; exit 1; }\n'
                 shell += 'sudo() { echo "INSTALL $*"; }\npacman() { return 0; }\n'
                 shell += 'command() { case "$2" in supergfxctl) return ' + str(int(not supergfx)) + ';; cardwire) return ' + str(int(not cardwire)) + ';; *) return 1;; esac; }\n'
                 shell += 'PM_HOST=pacman; PENDING_REBOOT=1\n'
@@ -104,7 +104,7 @@ def configure_services(enabled, *, start_now=False):
             source = INSTALLER.read_text()
             section = source.split('# -------------------------------------------------------------- services ----')[1]
             section = section.split('# Leftovers from an older build')[0]
-            shell = 'set -eu\nstep() { :; }\nsay() { echo "$*"; }\nwarn() { echo "WARNING: $*"; }\n'
+            shell = f'source "{INSTALLER.parent / "setup_events.sh"}"\n' + 'set -eu\nstep() { :; }\nsay() { echo "$*"; }\nwarn() { echo "WARNING: $*"; }\n'
             shell += 'ENFORCER_WAS_RUNNING=1\n' + section
             env = dict(os.environ, HOME=str(root), PATH=str(commands) + ':' + os.environ['PATH'],
                        SCRIPT_DIR=str(INSTALLER.parent), STARTUP_ENABLED=json.dumps(enabled),
@@ -138,8 +138,8 @@ def configure_services(enabled, *, start_now=False):
         section = source.split('if [ "$QT_OK" = 0 ] && [ "$ATOMIC" = 1 ]; then', 1)[1]
         section = 'if [ "$QT_OK" = 0 ] && [ "$ATOMIC" = 1 ]; then' + section.split('# ------------------------------------------------------------ deps: repo', 1)[0]
         for manager in ('pacman', 'apt', 'dnf'):
-            shell = 'set -eu\nstep() { :; }\ndie() { echo "$*"; exit 1; }\n'
-            shell += 'sudo() { echo "INSTALL $*"; }\ncheck_qt_runtime() { echo RECHECK; }\n'
+            shell = f'source "{INSTALLER.parent / "setup_events.sh"}"\n' + 'set -eu\nstep() { :; }\ndie() { echo "$*"; exit 1; }\n'
+            shell += 'sudo() { echo "INSTALL $*"; }\ncheck_qt_runtime() { echo RECHECK; }\nmaybe_setup_window() { :; }\n'
             shell += f'QT_OK=0; ATOMIC=0; PM={manager}; QT_PACKAGES=(qt-test-package)\n'
             result = subprocess.run(['bash', '-c', shell + section], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -151,7 +151,7 @@ def configure_services(enabled, *, start_now=False):
         self.assertIn('install_optional_packages() {', source)
         function = source.split('install_optional_packages() {', 1)[1].split('\n}\n', 1)[0]
         for manager in ('pacman', 'apt', 'dnf'):
-            shell = "set -eu\nwarn() { echo WARN \"$*\"; }\nsay() { echo OK \"$*\"; }\n"
+            shell = f'source "{INSTALLER.parent / "setup_events.sh"}"\n' + "set -eu\nwarn() { echo WARN \"$*\"; }\nsay() { echo OK \"$*\"; }\n"
             shell += 'sudo() { echo "CALL $*"; case "$*" in *missing-package*) return 1;; esac; }\n'
             shell += 'install_optional_packages() {' + function + '\n}\n'
             shell += f'PM={manager}\ninstall_optional_packages missing-package good-package\n'

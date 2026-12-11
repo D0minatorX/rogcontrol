@@ -337,6 +337,11 @@ python3 -m rogcontrol.qt.runtime
 
 ## 📦 Installing
 
+Version 1.0.3.6 adds a graphical setup window for installation and in-app
+updates, with live dependency states, version and device information, password
+prompts, installation logs, and retry handling. The terminal installer remains
+available with `--cli`.
+
 Version 1.0.3.5 replaces the GPU backend dropdown with two visible choices
 in a compact card below Voltage, keeping the tuning controls at the top.
 
@@ -364,16 +369,16 @@ desktop.** The older app's updater can terminate its own installer when the
 tray service stops. The installer now refuses that unsafe path before changing
 the system; the bundled updater isolates future update terminals from the tray.
 
-For the 1.0.3.1 release archive, extract `Rog-Control-V1.0.3.1.zip`, then run:
+For the 1.0.3.6 release archive, extract `Rog-Control-V1.0.3.6.zip`, then run:
 
 ```sh
-cd Rog-Control-V1.0.3.5/rogcontrol
+cd Rog-Control-V1.0.3.6/rogcontrol
 bash install.sh
 ```
 
 The archive includes the Qt controllers, QML pages, JavaScript helpers, and
 icons. To preview the extracted application before installing, run
-`python3 -m rogcontrol --demo` from `Rog-Control-V1.0.3.5`.
+`python3 -m rogcontrol --demo` from `Rog-Control-V1.0.3.6`.
 
 To install from a Git checkout:
 
@@ -540,12 +545,19 @@ To try it: open the header menu → **Import**, and pick this file. It has no pr
 ## 🔄 Updating
 
 In the app, open **System → Check for updates → Check**, then choose **Update**.
-The app shows download progress and opens the installer in a terminal for password
-and dependency prompts. Keep that terminal open until installation finishes.
-The System page reports success or failure; after success, close and reopen ROG
-Control to load the new version. Profiles, settings, and calibration are kept.
+The app downloads the release and opens an independent **ROG Control Setup** window.
+It shows the target and installed versions, detected hardware, and each dependency’s
+actual status. Existing packages receive a green check; package-manager output
+identifies downloading, building, or installing. Password and optional component
+choices appear in the setup window. Keep it open until setup finishes. The installer
+closes the app before replacing its files and reopens it afterward. Profiles,
+settings, and calibration are kept.
 
-Run `./install.sh` from the newer version. It detects the existing install and keeps your profiles, fan curves, calibration and keyboard settings — your settings file is backed up with a date stamp first.
+Run `./install.sh` from the newer version. On a graphical desktop it opens the same
+setup window. If Qt is missing, the terminal first bootstraps the required runtime;
+atomic systems may require a reboot before the window is available. Use
+`./install.sh --cli` for the terminal installer, which is also used without a
+graphical session. It detects the existing install and keeps your profiles, fan curves, calibration and keyboard settings — your settings file is backed up with a date stamp first.
 
 ## 🗑️ Uninstalling
 

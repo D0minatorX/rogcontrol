@@ -2,11 +2,27 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Events are optional so older extracted installers retain their CLI path.
+setup_event() { :; }
+[ ! -r "$SCRIPT_DIR/setup_events.sh" ] || source "$SCRIPT_DIR/setup_events.sh"
+SETUP_CLI=0
+for argument in "$@"; do
+    [ "$argument" != --cli ] || SETUP_CLI=1
+done
+maybe_setup_window() {
+    [ "${SETUP_CLI:-0}" = 0 ] || return 0
+    [ "${ROGCONTROL_SETUP_CHILD:-0}" != 1 ] || return 0
+    [ "${PENDING_REBOOT:-0}" = 0 ] || return 0
+    [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] || return 0
+    [ -f "$SCRIPT_DIR/setup_window.py" ] || return 0
+    check_qt_runtime >/dev/null 2>&1 || return 0
+    exec python3 "$SCRIPT_DIR/setup_window.py" "$SCRIPT_DIR/install.sh"
+}
 OK="✓"; WARN="⚠"; ERR="✗"
 say()  { printf '%s %s\n' "$OK" "$*"; }
-warn() { printf '%s %s\n' "$WARN" "$*"; }
-die()  { printf '%s %s\n' "$ERR" "$*" >&2; exit 1; }
-step() { printf '\n\033[1m== %s ==\033[0m\n' "$*"; }
+warn() { setup_event item installer "Installer" warning "$*"; printf '%s %s\n' "$WARN" "$*"; }
+die()  { setup_event item installer "Installer" failed "$*"; printf '%s %s\n' "$ERR" "$*" >&2; exit 1; }
+step() { setup_event phase "$*"; printf '\n\033[1m== %s ==\033[0m\n' "$*"; }
 
 # The one place the version lives is rogcontrol/__init__.py -- read it back
 # out rather than keeping a second copy here that a release could forget to
@@ -144,6 +160,7 @@ esac
 
 # --- hard requirement: PySide6 and Qt Quick ---------------------------------
 step "Checking PySide6 and Qt Quick"
+setup_event item qt "PySide6 and Qt Quick" checking ""
 PENDING_REBOOT=0
 # Package names are distribution-specific. PyGObject remains for Gio/GLib
 # desktop integrations; neither the window nor the tray imports GTK.
@@ -165,8 +182,10 @@ check_qt_runtime() {
 QT_OK=0
 check_qt_runtime >/dev/null 2>&1 && QT_OK=1
 if [ "$QT_OK" = 1 ]; then
+    setup_event item qt "PySide6 and Qt Quick" present "Runtime verified"
     say "PySide6 and required Qt Quick modules present"
 else
+    setup_event item qt "PySide6 and Qt Quick" queued "Runtime unavailable"
     warn "PySide6/Qt Quick is not usable from this system's python"
     if [ "$ATOMIC" = 1 ]; then
         warn "This is an atomic system - package layering follows the hardware check"
@@ -174,6 +193,8 @@ else
         warn "Required Qt packages will be installed after the hardware check"
     fi
 fi
+
+maybe_setup_window
 
 # --- the atomic remedy, deferred until the machine has been vetted ----------
 atomic_gui_setup() {
@@ -196,9 +217,12 @@ atomic_gui_setup() {
     echo "  Packages to layer: $GUI_PKGS"
     # --idempotent so a re-run after a partial install does not fail on
     # the packages that already went in.
+    setup_event item qt "PySide6 and Qt Quick" working "Layering packages"
     sudo rpm-ostree install --idempotent -y $GUI_PKGS \
         || die "rpm-ostree could not layer the packages. Nothing else has been changed."
     PENDING_REBOOT=1
+    setup_event item qt "PySide6 and Qt Quick" reboot "Layered; reboot required"
+    setup_event reboot 1
     say "Packages layered - they become usable after a reboot"
 }
 
@@ -383,6 +407,7 @@ if [ "$QT_OK" = 0 ] && [ "$ATOMIC" = 1 ]; then
     atomic_gui_setup
 elif [ "$QT_OK" = 0 ]; then
     step "Installing required GUI packages"
+    setup_event item qt "PySide6 and Qt Quick" working "Installing required packages"
     case "$PM" in
         pacman) sudo pacman -S --needed --noconfirm "${QT_PACKAGES[@]}" ;;
         dnf) sudo dnf install -y "${QT_PACKAGES[@]}" ;;
@@ -391,6 +416,9 @@ elif [ "$QT_OK" = 0 ]; then
     esac || die "Qt packages could not be installed. Use a distribution release providing PySide6 and Qt 6 QML modules; system-wide pip is not required."
     check_qt_runtime || die "Qt packages installed, but this python3 still cannot load the required runtime. See the diagnostic above."
 
+    QT_OK=1
+    setup_event item qt "PySide6 and Qt Quick" installed "Runtime verified"
+    maybe_setup_window
 fi
 
 # ------------------------------------------------------------ deps: repo ----
@@ -442,16 +470,20 @@ install_optional_packages() {
         sudo apt-get update || warn "Package index refresh failed; trying the existing index"
     fi
     for package in "$@"; do
+        setup_event item "$package" "$package" working ""
         case "$PM" in
             pacman) if sudo pacman -S --needed --noconfirm "$package"; then
+                setup_event item "$package" "$package" installed ""
                 say "Installed $package"
-            else warn "Could not install $package; its feature may be unavailable"; fi ;;
+            else setup_event item "$package" "$package" warning "Installation failed"; warn "Could not install $package; its feature may be unavailable"; fi ;;
             dnf) if sudo dnf install -y "$package"; then
+                setup_event item "$package" "$package" installed ""
                 say "Installed $package"
-            else warn "Could not install $package; its feature may be unavailable"; fi ;;
+            else setup_event item "$package" "$package" warning "Installation failed"; warn "Could not install $package; its feature may be unavailable"; fi ;;
             apt) if sudo apt-get install -y "$package"; then
+                setup_event item "$package" "$package" installed ""
                 say "Installed $package"
-            else warn "Could not install $package; its feature may be unavailable"; fi ;;
+            else setup_event item "$package" "$package" warning "Installation failed"; warn "Could not install $package; its feature may be unavailable"; fi ;;
         esac
     done
 }
@@ -474,12 +506,19 @@ DEPS=(
 missing_pkgs=(); missing_names=()
 for entry in "${DEPS[@]}"; do
     IFS='|' read -r name check pac dnfp aptp <<<"$entry"
+    case "$PM" in
+        pacman) pkg="$pac" ;; dnf) pkg="$dnfp" ;; apt) pkg="$aptp" ;; *) pkg="$pac" ;;
+    esac
+    setup_event item "$pkg" "$name" checking ""
     if ! eval "$check" >/dev/null 2>&1; then
         case "$PM" in
             pacman) pkg="$pac" ;; dnf) pkg="$dnfp" ;; apt) pkg="$aptp" ;; *) pkg="" ;;
         esac
+        setup_event item "${pkg:-$pac}" "$name" queued "Missing"
         missing_names+=("$name")
         [ -n "$pkg" ] && missing_pkgs+=("$pkg")
+    else
+        setup_event item "$pkg" "$name" present "Check passed"
     fi
 done
 
@@ -514,6 +553,7 @@ install_rogauracore_prebuilt() {
         warn "curl is missing - cannot fetch rogauracore"; return 1; }
     step "Installing rogauracore $ROGAURACORE_VERSION (keyboard RGB)"
     tmp="$(mktemp -d)" || return 1
+    setup_event item rogauracore rogauracore downloading "Fetching pinned release"
     if ! curl -fsSL -o "$tmp/rogauracore.tar.gz" "$ROGAURACORE_URL"; then
         warn "Could not download rogauracore from $ROGAURACORE_URL"
         rm -rf "$tmp"; return 1
@@ -541,9 +581,11 @@ install_rogauracore_prebuilt() {
     # and nothing here needs that -- every call goes through the helper, as
     # root. Widening device permissions for a path this app never takes is
     # not the installer's decision to make.
+    setup_event item rogauracore rogauracore installing "Checksum verified"
     if sudo install -o root -g root -m 755 \
             "$tmp/rogauracore_amd64/usr/bin/rogauracore" \
             /usr/local/bin/rogauracore; then
+        setup_event item rogauracore rogauracore installed ""
         say "rogauracore installed at /usr/local/bin/rogauracore"
         rm -rf "$tmp"; return 0
     fi
@@ -569,10 +611,14 @@ elif [ "$PM_HOST" = none ]; then
     fi
     if [ ${#missing_pkgs[@]} -gt 0 ]; then
         for package in "${missing_pkgs[@]}"; do
+            setup_event item "$package" "$package" working "Layering package"
             if sudo rpm-ostree install --idempotent -y "$package"; then
                 PENDING_REBOOT=1
+                setup_event item "$package" "$package" reboot "Layered; reboot required"
+                setup_event reboot 1
                 say "Layered $package - available after a reboot"
             else
+                setup_event item "$package" "$package" warning "Layering failed"
                 warn "Could not layer $package; its feature may be unavailable"
             fi
         done
@@ -606,6 +652,7 @@ if [ "$CPU_IS_AMD" -eq 0 ] && [ "$PM" = pacman ] && pacman -Qq ryzenadj >/dev/nu
     warn "and the Curve Optimizer on this machine either way."
     # "|| a=" so a run with nothing on stdin takes the [y/N] default rather
     # than dying at EOF under set -e.
+    setup_event prompt ryzenadj "Remove ryzenadj with pacman? [y/N]"
     read -rp "  Remove it with pacman? [y/N] " a || a=""
     if [[ "${a:-N}" =~ ^[Yy] ]]; then
         sudo pacman -Rns --noconfirm ryzenadj && say "ryzenadj removed" || \
@@ -636,6 +683,17 @@ ensure_aur_helper() {
     AUR=yay
 }
 
+for tool in rogauracore ryzenadj; do
+    setup_event item "$tool" "$tool" checking ""
+    if command -v "$tool" >/dev/null 2>&1; then
+        setup_event item "$tool" "$tool" present ""
+    elif [ "$tool" = ryzenadj ] && { [ "$CPU_IS_AMD" = 0 ] || [ "$PM" != pacman ]; }; then
+        setup_event item "$tool" "$tool" warning "Not installed automatically on this CPU/distribution"
+    else
+        setup_event item "$tool" "$tool" queued "Missing"
+    fi
+done
+aur_want=()
 if [ "$PM" = pacman ]; then
     if ! command -v rogauracore >/dev/null 2>&1 || \
        { [ "$CPU_IS_AMD" -eq 1 ] && ! command -v ryzenadj >/dev/null 2>&1; }; then
@@ -651,14 +709,34 @@ if [ "$PM" = pacman ]; then
             fi
             if [ ${#aur_want[@]} -gt 0 ]; then
                 echo "  Installing from AUR: ${aur_want[*]}"
+                for package in "${aur_want[@]}"; do
+                    setup_event item "${package%-git}" "${package%-git}" working "AUR package operation"
+                done
                 "$AUR" -S --needed --noconfirm "${aur_want[@]}" || \
                     warn "AUR install had problems - check output above"
             fi
         else
             warn "Skipping AUR packages. Keyboard RGB needs rogauracore;"
-            [ "$CPU_IS_AMD" -eq 1 ] && warn "CPU power limits need ryzenadj."
+            if [ "$CPU_IS_AMD" -eq 1 ]; then
+                warn "CPU power limits need ryzenadj."
+                if ! command -v ryzenadj >/dev/null 2>&1; then
+                    setup_event item ryzenadj ryzenadj warning "AUR helper unavailable; CPU power limits need ryzenadj"
+                fi
+            fi
         fi
     fi
+fi
+
+# Report AUR outcomes from the tools now available, not helper launch.
+if [ "$PM" = pacman ] && [ "${#aur_want[@]}" -gt 0 ]; then
+    for package in "${aur_want[@]}"; do
+        tool="${package%-git}"
+        if command -v "$tool" >/dev/null 2>&1; then
+            setup_event item "$tool" "$tool" installed "Tool available"
+        else
+            setup_event item "$tool" "$tool" warning "AUR tool unavailable"
+        fi
+    done
 fi
 
 # Last resort, and on anything that is not Arch the ONLY one: there is no
@@ -671,12 +749,14 @@ if ! command -v rogauracore >/dev/null 2>&1 && [ ! -x /usr/local/bin/rogauracore
     echo "  Installs upstream's prebuilt binary (version $ROGAURACORE_VERSION,"
     echo "  pinned to a checksum) into /usr/local/bin. Backlight brightness"
     echo "  works without it; colours and effects do not."
-    install_rogauracore_prebuilt || warn "Keyboard RGB dependency could not be installed"
+    install_rogauracore_prebuilt || { setup_event item rogauracore rogauracore warning "Installation failed"; warn "Keyboard RGB dependency could not be installed"; }
 fi
 
 # Ensure both graphics backends are available.
 # Skip packages already installed.
+setup_event item supergfxctl "supergfxctl" checking ""
 if ! command -v supergfxctl >/dev/null 2>&1; then
+    setup_event item supergfxctl "supergfxctl" working "Package operation"
     step "Installing supergfxctl"
     case "$PM_HOST" in
         none)
@@ -705,10 +785,20 @@ if ! command -v supergfxctl >/dev/null 2>&1; then
                 || die "supergfxctl is not available from this apt repository" ;;
         *) die "No automatic supergfxctl package source for this distribution" ;;
     esac
+    if [ "$PM_HOST" = none ]; then
+        setup_event item supergfxctl "supergfxctl" reboot "Layered; reboot required"
+        setup_event reboot 1
+    else
+        setup_event item supergfxctl "supergfxctl" installed "Package command completed"
+    fi
+else
+    setup_event item supergfxctl "supergfxctl" present ""
 fi
 
 # Cardwire is distributed outside the default repository on some distros.
+setup_event item cardwire "Cardwire" checking ""
 if ! command -v cardwire >/dev/null 2>&1; then
+    setup_event item cardwire "Cardwire" working "Package operation"
     step "Installing Cardwire"
     case "$PM_HOST" in
         none)
@@ -768,6 +858,14 @@ PY
             rm -rf "$CARDWIRE_TMP" ;;
         *) die "No automatic Cardwire package source for this distribution" ;;
     esac
+    if [ "$PM_HOST" = none ]; then
+        setup_event item cardwire "Cardwire" reboot "Layered; reboot required"
+        setup_event reboot 1
+    else
+        setup_event item cardwire "Cardwire" installed "Package command completed"
+    fi
+else
+    setup_event item cardwire "Cardwire" present ""
 fi
 
 if [ "$PENDING_REBOOT" = 0 ]; then
@@ -1104,8 +1202,10 @@ fi
 if [ "$PENDING_REBOOT" = 1 ]; then
     warn "Skipping the Qt runtime check until after the reboot"
 elif python3 "$LIBDIR/qt/runtime.py"; then
+    setup_event item qt "PySide6 and Qt Quick" present "Installed runtime verified"
     say "Installed Qt runtime and QML modules are available"
 else
+    setup_event item qt "PySide6 and Qt Quick" failed "Installed runtime check failed"
     warn "The installed Qt runtime is incomplete - the window will not start."
     warn "Run: python3 \"$LIBDIR/qt/runtime.py\""
 fi
@@ -1229,6 +1329,7 @@ gnome)
     # which looks exactly like the app being broken, and is the one failure
     # here that a status check cannot see.
     # Any extension that owns the watcher name works, not only AppIndicator.
+    setup_event item tray-host "Tray icon host" checking ""
     tray_host=0
     { gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
         --method org.freedesktop.DBus.NameHasOwner org.kde.StatusNotifierWatcher \
@@ -1237,12 +1338,14 @@ gnome)
     gnome-extensions list 2>/dev/null | grep -qi appindicator && tray_host=1
     tray_uuid=""
     if [ "$tray_host" = 1 ]; then
+        setup_event item tray-host "Tray icon host" present "Watcher or extension detected; provider not identified"
         say "Tray icon host present - the tray icon can show"
     elif [ -t 0 ]; then
         step "Choose tray icon extension"
         echo "  1) AppIndicator and KStatusNotifierItem Support"
         echo "  2) Status Tray"
         echo "  3) None — skip; everything works, only the tray icon is missing"
+        setup_event prompt tray "Tray extension: 1) AppIndicator 2) Status Tray 3) None [default 3]"
         read -rp "  Choose [1/2/3, default 3]: " TRAY_CHOICE || TRAY_CHOICE=""
         case "${TRAY_CHOICE:-3}" in
             1) tray_uuid=appindicatorsupport@rgcjonas.gmail.com ;;
@@ -1250,14 +1353,17 @@ gnome)
         esac
     fi
     if [ -n "$tray_uuid" ]; then
+        setup_event item tray-host "Tray icon host" working "Waiting for GNOME extension approval"
         echo "  Accept the GNOME Shell dialog to install the extension."
         # The shell answers 'successful' only after the user accepts its dialog.
         if gdbus call --session --dest org.gnome.Shell.Extensions \
             --object-path /org/gnome/Shell/Extensions \
             --method org.gnome.Shell.Extensions.InstallRemoteExtension "$tray_uuid" 2>/dev/null \
             | grep -q successful; then
+            setup_event item tray-host "Tray icon host" installed "GNOME confirmed installation; login may be required"
             say "Tray extension installed - you may need to log out and back in"
         else
+            setup_event item tray-host "Tray icon host" warning "Extension installation not confirmed"
             warn "GNOME needs an extension before any tray icon can appear:"
             warn "  'AppIndicator and KStatusNotifierItem Support'"
             if [ "$ATOMIC" = 1 ]; then
@@ -1269,6 +1375,7 @@ gnome)
             warn "Everything else works without it; only the icon is missing."
         fi
     elif [ "$tray_host" = 0 ]; then
+        setup_event item tray-host "Tray icon host" warning "No tray extension selected"
         warn "No tray icon extension - only the tray icon is missing; add one from extensions.gnome.org"
     fi
     # Replace only ROG Control's menu layout; keep the host's click preferences.
@@ -1276,12 +1383,14 @@ gnome)
         || warn "Native tray layout could not be installed; standard menu kept"
     ;;
 kde)
+    setup_event item tray-host "Tray icon host" present "KDE Plasma native support"
     say "KDE Plasma shows tray icons natively - no extension needed"
     ;;
 esac
 
 echo
 if [ "$PENDING_REBOOT" = 1 ]; then
+    setup_event reboot 1
     echo "Almost done - one reboot to go."
     echo
     echo "  Everything is installed: the helper, the services, your settings,"

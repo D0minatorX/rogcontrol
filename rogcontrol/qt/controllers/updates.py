@@ -116,7 +116,7 @@ class UpdatesController(QObject):
         if kind not in self._states or self._states[kind]['busy'] or not self._states[kind]['stage']:
             return
         self._confirmation = kind
-        self.confirmationRequested.emit(kind, 'Install the staged ' + ('application update in a terminal? The application will close during installation.' if kind == 'app' else 'Decky plugin update and restart Decky Loader? The terminal may ask for sudo.'))
+        self.confirmationRequested.emit(kind, 'Install the staged ' + ('application update in the setup window? The application closes when setup replaces its files.' if kind == 'app' else 'Decky plugin update and restart Decky Loader? The terminal may ask for sudo.'))
 
     @Slot(str, bool)
     def confirm(self, kind, accepted):
@@ -143,7 +143,7 @@ class UpdatesController(QObject):
                 if kind == 'app':
                     fd, status = tempfile.mkstemp(prefix='rogcontrol-update-', suffix='.status')
                     os.close(fd)
-                    ok, message = updater.launch_update_terminal(stage, status, app_pid=os.getpid(), cleanup_staging=True)
+                    ok, message = updater.launch_update_setup(stage, status, app_pid=os.getpid(), cleanup_staging=True)
                     if not ok:
                         raise RuntimeError(message)
                 else:
@@ -173,7 +173,11 @@ class UpdatesController(QObject):
                 self._state(kind, busy=False, status=str(error))
             else:
                 self._poll[kind] = (result, time.monotonic(), release.get('version'))
-                self._state(kind, status='Installer terminal opened; waiting for completion…')
+                if kind == 'app':
+                    # Ownership transfers to setup; the app must never remove
+                    # staged imports while that independent window is alive.
+                    self._states[kind]['stage'] = ''
+                self._state(kind, status='Setup window opened; waiting for completion…' if kind == 'app' else 'Installer terminal opened; waiting for completion…')
         if not self.app.submitWrite('update-install', install, done):
             self._installing.discard(kind)
             self._state(kind, busy=False, status='Another operation is running; retry when it finishes.')
@@ -213,7 +217,7 @@ class UpdatesController(QObject):
                 self._state(kind, busy=False, status='Installation completed' if verified else 'Loader restarted, but installed plugin version could not be confirmed.', stage='', available=False)
             elif status.isdecimal():
                 self._finish_terminal(kind)
-                self._state(kind, busy=False, status='Installer failed (exit ' + status + '). See the terminal; retry install.')
+                self._state(kind, busy=False, status='Installer failed (exit ' + status + '). See the setup window.' if kind == 'app' else 'Installer failed (exit ' + status + '). See the terminal; retry install.', stage='' if kind == 'app' else self._states[kind]['stage'])
             elif status == 'closed' or (not status and time.monotonic() - started > 30):
                 self._finish_terminal(kind)
                 self._state(kind, busy=False, status='Installer closed or did not start. Retry install.')
@@ -228,7 +232,7 @@ class UpdatesController(QObject):
     def _finish_terminal(self, kind, clear_stage=False):
         poll = self._poll.pop(kind, None)
         self._installing.discard(kind)
-        if clear_stage:
+        if clear_stage and kind != 'app':
             self._cleanup_stage(kind)
         if poll:
             threading.Thread(target=self._remove_status, args=(poll[0],), daemon=True).start()
