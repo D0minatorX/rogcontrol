@@ -52,6 +52,36 @@ class HotkeyTests(unittest.TestCase):
         with patch.object(hotkeys, '_output', return_value=''):
             self.assertFalse(hotkeys.session_active())
 
+    def test_second_gui_session_is_allowed_when_primary_is_inactive(self):
+        primary = 'Active=no\nLockedHint=no\nRemote=no\nType=wayland\nUser=1000\nSeat=seat0'
+        game = primary.replace('Active=no', 'Active=yes')
+        def output(args):
+            if args[1] == 'show-user':
+                return '4'
+            if args[1] == 'list-sessions':
+                return '4 1000 player seat0 tty2\n6 1000 player seat0 tty3'
+            return {'4': primary, '6': game}[args[2]]
+        with patch.object(hotkeys, '_output', side_effect=output), patch('os.getuid', return_value=1000):
+            self.assertTrue(hotkeys.session_active())
+
+    def test_secondary_session_still_requires_unlocked_local_owned_gui(self):
+        primary = 'Active=no\nLockedHint=no\nRemote=no\nType=wayland\nUser=1000\nSeat=seat0'
+        game = primary.replace('Active=no', 'Active=yes')
+        for invalid in (game.replace('LockedHint=no', 'LockedHint=yes'),
+                        game.replace('Remote=no', 'Remote=yes'),
+                        game.replace('User=1000', 'User=1001'),
+                        game.replace('Type=wayland', 'Type=tty'),
+                        game.replace('Seat=seat0', 'Seat='), primary, ''):
+            with self.subTest(properties=invalid):
+                def output(args):
+                    if args[1] == 'show-user':
+                        return '4'
+                    if args[1] == 'list-sessions':
+                        return '4 1000 player seat0 tty2\n6 1000 player seat0 tty3'
+                    return {'4': primary, '6': invalid}[args[2]]
+                with patch.object(hotkeys, '_output', side_effect=output), patch('os.getuid', return_value=1000):
+                    self.assertFalse(hotkeys.session_active())
+
     def test_command_does_not_accept_shell(self):
         self.assertIsNone(hotkeys.command('arbitrary; shell'))
         self.assertEqual(hotkeys.command('profile')[-2:], ['profile', 'next'])

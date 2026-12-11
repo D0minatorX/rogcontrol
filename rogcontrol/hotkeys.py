@@ -106,12 +106,28 @@ def session_active():
     session = _output(['loginctl', 'show-user', str(os.getuid()), '-p', 'Display', '--value'])
     if not session:
         return False
-    props = dict(line.split('=', 1) for line in _output(
-        ['loginctl', 'show-session', session, '-p', 'Active', '-p', 'LockedHint',
-         '-p', 'Remote', '-p', 'Type', '-p', 'User', '-p', 'Seat']).splitlines() if '=' in line)
-    return (props.get('Active') == 'yes' and props.get('LockedHint') == 'no'
-            and props.get('Remote') == 'no' and props.get('User') == str(os.getuid())
-            and props.get('Type') in ('x11', 'wayland') and bool(props.get('Seat')))
+    def properties(session_id):
+        return dict(line.split('=', 1) for line in _output(
+            ['loginctl', 'show-session', session_id, '-p', 'Active', '-p', 'LockedHint',
+             '-p', 'Remote', '-p', 'Type', '-p', 'User', '-p', 'Seat']).splitlines() if '=' in line)
+
+    def usable(props):
+        return (props.get('Active') == 'yes' and props.get('LockedHint') == 'no'
+                and props.get('Remote') == 'no' and props.get('User') == str(os.getuid())
+                and props.get('Type') in ('x11', 'wayland') and bool(props.get('Seat')))
+
+    primary = properties(session)
+    if primary.get('Active') != 'no':
+        return usable(primary)
+    # Keep-apps Game Mode leaves the primary GNOME login alive but inactive.
+    # Display still names GNOME; inspect this user's other logind sessions.
+    # Never infer permission just from a Gamescope process or runtime marker.
+    for line in _output(['loginctl', 'list-sessions', '--no-legend', '--no-pager']).splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[1] == str(os.getuid()) and fields[0] != session:
+            if usable(properties(fields[0])):
+                return True
+    return False
 
 
 def command(action):

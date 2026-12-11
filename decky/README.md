@@ -2,7 +2,14 @@
 
 This plugin exposes saved ROG Control profiles, the active profile's CPU
 Turbo Boost setting, CPU and GPU clock ceilings, and live hardware readings
-in Decky Quick Access while using Gamescope. Version 0.1.5 hides the routine
+in Decky Quick Access while using Gamescope. Version 0.1.7 accompanies the
+ROG Control session-check fix for Aura Glass/Joydesk Game Mode that keeps
+GNOME logged in. Update the desktop app from the matching source as well:
+older profile workers check only the primary login and reject requests when
+the secondary Gamescope session is active. Locked, remote, and other users’
+sessions remain blocked.
+
+Version 0.1.5 hides the routine
 “Updated … ago” line while retaining loading, stale, and error messages. Matching CPU
 and GPU cards show usage, current clock, temperature, and power draw,
 with a separate fan-speed row. Readings refresh
