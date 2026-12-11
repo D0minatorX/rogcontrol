@@ -33,10 +33,10 @@ also valuable, even when you cannot change the code.
 
 ## Making a change
 
-1. Fork and branch off `gtk4-ui` — that's the active branch, not `main`.
+1. Fork and branch off `main`, the default branch.
 2. Keep the change scoped to the problem. This codebase tends to explain *why* a piece of logic exists in a comment right above it (see [hardware.py](rogcontrol/hardware.py) for plenty of examples) — if you're adding a workaround for a hardware quirk, explain what you measured, the same way.
 3. If your change touches CPU, GPU, or fan behaviour, describe what you tested and on what hardware, in the PR description.
-4. Open the PR against `gtk4-ui`.
+4. Open the PR against `main`.
 
 For hardware support pull requests, explain the detection logic, show the
 write/readback or other verification you used, and identify the hardware on

@@ -10,7 +10,7 @@ Bugs in the Qt Quick UI, a control that doesn't work on your hardware, or the fa
 
 ## Supported versions
 
-Only the latest commit on `gtk4-ui` (the active branch) gets fixes. There's no older version being maintained in parallel.
+Only the latest commit on `main` (the active branch) gets fixes. There's no older version being maintained in parallel.
 
 ## Reporting a vulnerability
 

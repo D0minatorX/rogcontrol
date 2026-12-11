@@ -12,7 +12,7 @@ body:
     attributes:
       label: Rules
       options:
-        - label: I made myself familiar with the README and the "If something is wrong" section of [1-HOW-TO-INSTALL.txt](https://github.com/D0minatorX/rogcontrol/blob/gtk4-ui/rogcontrol/1-HOW-TO-INSTALL.txt).
+        - label: I made myself familiar with the README and the "If something is wrong" section of [1-HOW-TO-INSTALL.txt](https://github.com/D0minatorX/rogcontrol/blob/main/rogcontrol/1-HOW-TO-INSTALL.txt).
           required: true
         - label: I understand that, if insufficient information or no logs are provided, my issue may be closed without an answer.
           required: true
