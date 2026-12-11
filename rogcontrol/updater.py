@@ -196,6 +196,8 @@ def launch_update_setup(install_sh_path, status_path=None, app_pid=None,
         else:
             return False, 'Refusing setup cleanup outside private update staging.'
     command = [sys.executable, window, script]
+    if app_pid is not None:
+        command.extend(['--update-app-pid', str(app_pid)])
     if status_path is not None:
         command.extend(['--status-path', str(status_path)])
     if cleanup_staging:

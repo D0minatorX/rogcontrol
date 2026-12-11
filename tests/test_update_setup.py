@@ -30,6 +30,8 @@ class UpdateSetupTests(unittest.TestCase):
             self.assertEqual(command[1:3], [str(folder / 'setup_window.py'), str(folder / 'install.sh')])
             self.assertIn('--status-path', command)
             self.assertIn('--cleanup-staging', command)
+            self.assertIn('--update-app-pid', command)
+            self.assertEqual(command[command.index('--update-app-pid') + 1], '999999')
             self.assertTrue(kwargs['start_new_session'])
             self.assertNotIn('--quit', command)
 

@@ -372,13 +372,13 @@ the system; the bundled updater isolates future update terminals from the tray.
 For the 1.0.3.6 release archive, extract `Rog-Control-V1.0.3.6.zip`, then run:
 
 ```sh
-cd Rog-Control-V1.0.3.6/rogcontrol
+cd rogcontrol
 bash install.sh
 ```
 
 The archive includes the Qt controllers, QML pages, JavaScript helpers, and
 icons. To preview the extracted application before installing, run
-`python3 -m rogcontrol --demo` from `Rog-Control-V1.0.3.6`.
+`python3 -m rogcontrol --demo` from the directory containing the extracted `rogcontrol/` folder.
 
 To install from a Git checkout:
 
@@ -549,12 +549,17 @@ The app downloads the release and opens an independent **ROG Control Setup** win
 It shows the target and installed versions, detected hardware, and each dependency’s
 actual status. Existing packages receive a green check; package-manager output
 identifies downloading, building, or installing. Password and optional component
-choices appear in the setup window. Keep it open until setup finishes. The installer
-closes the app before replacing its files and reopens it afterward. Profiles,
+choices appear in the setup window. When setup opens for an in-app update, it
+closes ROG Control, waits for it to exit, and starts the installation. After success
+it reopens the updated app. Setup closes automatically only when there are no
+warnings, errors, or required reboots; otherwise it stays open for review. Profiles,
 settings, and calibration are kept.
 
 Run `./install.sh` from the newer version. On a graphical desktop it opens the same
-setup window. If Qt is missing, the terminal first bootstraps the required runtime;
+setup window with its own title bar and window controls. Setup detaches once its
+window is ready, allowing a dedicated installer terminal to exit. An existing
+interactive terminal stays open. If the window cannot start, installation continues
+in the terminal. If Qt is missing, the terminal first bootstraps the required runtime;
 atomic systems may require a reboot before the window is available. Use
 `./install.sh --cli` for the terminal installer, which is also used without a
 graphical session. It detects the existing install and keeps your profiles, fan curves, calibration and keyboard settings — your settings file is backed up with a date stamp first.

@@ -11,11 +11,14 @@ ApplicationWindow {
     height: Math.min(920, Screen.desktopAvailableHeight - 40)
     minimumWidth: 380; minimumHeight: 560
     visible: true
+    flags: Qt.Window | Qt.FramelessWindowHint
     color: colors.window
     Palette { id: colors; appearance: "dark" }
+    readonly property var setupColors: colors
     readonly property color good: "#8cdbad"
     readonly property bool narrow: width < 720
     property bool showLog: false
+    Connections { target: setup; function onCloseRequested() { win.close() } }
     onClosing: event => { if (setup.busy) { event.accepted = false; runningDialog.open() } }
 
     component LabelText: Text {
@@ -49,13 +52,21 @@ ApplicationWindow {
     header: Rectangle {
         height: 56; color: "#0d1013"
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#383b43" }
+        MouseArea {
+            anchors.fill: parent
+            onPressed: win.startSystemMove()
+            onDoubleClicked: win.visibility === Window.Maximized ? win.showNormal() : win.showMaximized()
+        }
         RowLayout {
-            anchors.fill: parent; anchors.leftMargin: 23; anchors.rightMargin: 23; spacing: 16
+            anchors.fill: parent; anchors.leftMargin: 23; anchors.rightMargin: 8; spacing: win.narrow ? 6 : 16
             Text { text: "<font color='#f00036'>ROG</font> CONTROL"; color: colors.text; font.pixelSize: 16; font.letterSpacing: 2; font.bold: true }
             Rectangle { width: 1; height: 17; color: colors.border }
-            SmallText { text: "SETUP"; font.letterSpacing: 1.5 }
+            SmallText { visible: !win.narrow; text: "SETUP"; font.letterSpacing: 1.5 }
             Item { Layout.fillWidth: true }
             SmallText { visible: !win.narrow; text: "v" + (setup.device.version || "Unknown"); font.family: "monospace" }
+            WindowControl { objectName: "setupMinimize"; colors: win.setupColors; glyph: 'minimize'; text: 'Minimize setup'; onClicked: win.showMinimized() }
+            WindowControl { objectName: "setupMaximize"; colors: win.setupColors; glyph: win.visibility === Window.Maximized ? 'restore' : 'maximize'; text: 'Maximize or restore setup'; onClicked: win.visibility === Window.Maximized ? win.showNormal() : win.showMaximized() }
+            WindowControl { objectName: "setupClose"; colors: win.setupColors; glyph: 'close'; text: 'Close setup'; onClicked: win.close() }
         }
     }
     RowLayout {
@@ -109,7 +120,7 @@ ApplicationWindow {
                 Layout.fillWidth: true; spacing: 6
                 SmallText { text: setup.demoMode ? "DESIGN PREVIEW · NO SYSTEM CHANGES" : "INSTALLATION / " + setup.phase.toUpperCase(); color: colors.accent; font.letterSpacing: 1.5 }
                 LabelText { text: setup.busy ? "Getting everything ready." : setup.needsAttention ? "Setup needs attention." : setup.exitCode === 0 ? (setup.reboot ? "One reboot to go." : "Installation finished.") : setup.exitCode > 0 ? "Setup needs attention." : "Ready to set up ROG Control."; font.pixelSize: win.narrow ? 23 : 27; font.bold: true; Layout.fillWidth: true }
-                SmallText { text: setup.busy ? "Installed packages are reused. Only missing components are added." : setup.status; Layout.fillWidth: true }
+                SmallText { text: setup.busy && setup.status === "running" ? "Installed packages are reused. Only missing components are added." : setup.status; Layout.fillWidth: true }
                 SmallText { visible: win.narrow; text: (setup.device.model || "Linux device") + " · " + (setup.device.os || "") + "\n" + (setup.device.cpu || "") + "\n" + (setup.device.gpu || "") + "\nInstalled " + (setup.device.installed_version || "—") + " → " + (setup.device.version || "—"); Layout.fillWidth: true }
             }
             RowLayout {

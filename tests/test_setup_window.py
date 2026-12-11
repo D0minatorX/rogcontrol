@@ -76,6 +76,59 @@ class SetupWindowTests(unittest.TestCase):
         self.assertIn('--show', command)
         self.assertIn('--setenv=WAYLAND_DISPLAY=gamescope-2', command)
 
+    def test_only_clean_completion_requests_close(self):
+        for body, closes in [("exit 0\n", True),
+                             ("printf '@ROGSETUP\\titem\\tx\\tOptional\\twarning\\tMissing\\n'\n", False),
+                             ("printf '@ROGSETUP\\treboot\\t1\\n'\n", False),
+                             ("exit 2\n", False), ("echo 'error: package operation failed'\nexit 0\n", False)]:
+            with self.subTest(body=body):
+                controller = SetupController(self.script)
+                self.script.write_text(body)
+                requested = []
+                controller.closeRequested.connect(lambda: requested.append(True))
+                controller.start()
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline and (controller.busy or not requested):
+                    self.app.processEvents()
+                    time.sleep(.01)
+                self.assertEqual(bool(requested), closes)
+                controller.deleteLater()
+                self.app.processEvents()
+
+    def test_update_closes_app_before_install_and_reopens_before_close(self):
+        import subprocess
+        marker = Path(self.tmp.name) / 'quit'
+        app_process = subprocess.Popen(['python3', '-c',
+            'import time,pathlib; p=pathlib.Path(' + repr(str(marker)) + '); '
+            '\nwhile not p.exists(): time.sleep(.01)'])
+        self.addCleanup(lambda: app_process.poll() is None and app_process.terminate())
+        home = Path(self.tmp.name)
+        launcher = home / '.local/bin/rogcontrol'
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text('#!/bin/sh\ntouch "' + str(marker) + '"\n')
+        launcher.chmod(0o755)
+        controller = SetupController(self.script, update_pid=app_process.pid)
+        self.script.write_text('test -f "' + str(marker) + '" || exit 9\nexit 0\n')
+        events = []
+        controller.closeRequested.connect(lambda: events.append('closed'))
+        def reopen():
+            self.assertIsNotNone(app_process.poll())
+            self.assertEqual(controller.exitCode, 0)
+            events.append('reopened')
+            return True
+        with patch('rogcontrol.setup_window.Path.home', return_value=home), \
+             patch.object(controller, 'launch', side_effect=reopen):
+            controller.begin_update()
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline and 'closed' not in events:
+                app_process.poll()
+                self.app.processEvents()
+                time.sleep(.01)
+        self.assertEqual(events, ['reopened', 'closed'])
+        self.assertFalse(controller.busy)
+        controller.deleteLater()
+        app_process.wait(timeout=2)
+
     def test_demo_cannot_run_installer(self):
         marker = Path(self.tmp.name) / 'changed'
         self.script.write_text(f'touch "{marker}"\n')
@@ -98,6 +151,9 @@ class SetupWindowTests(unittest.TestCase):
         from PySide6.QtCore import QObject
         self.assertIsNotNone(window.findChild(QObject, 'setupStart'))
         self.assertIsNotNone(window.findChild(QObject, 'setupItems'))
+        self.assertTrue(int(window.flags()) & 0x800)
+        for name in ('setupMinimize', 'setupMaximize', 'setupClose'):
+            self.assertIsNotNone(window.findChild(QObject, name))
         window.setProperty('visible', False)
         engine.deleteLater()
         self.app.processEvents()
@@ -119,3 +175,81 @@ class SetupWindowTests(unittest.TestCase):
             self.controller.state.reboot = False
             cleanup_completed_stage(script, self.controller.state)
             self.assertFalse(Path(staged).exists())
+
+    def test_detach_waits_for_window_readiness_and_preserves_cli_on_error(self):
+        from rogcontrol.setup_window import detach_setup
+        for ready in (True, False):
+            commands = []
+            def spawn(command, **kwargs):
+                commands.append((command, kwargs))
+                if ready:
+                    Path(command[command.index('--ready-path') + 1]).write_text('ready')
+                from types import SimpleNamespace
+                return SimpleNamespace(poll=lambda: None if ready else 1)
+            with patch('rogcontrol.setup_window.subprocess.Popen', side_effect=spawn):
+                result = detach_setup([str(self.script), '--demo'])
+            self.assertEqual(result, 0 if ready else 1)
+            self.assertTrue(commands[0][1]['start_new_session'])
+            self.assertIn('--ready-path', commands[0][0])
+
+    def test_failed_reopen_keeps_setup_open(self):
+        home = Path(self.tmp.name)
+        launcher = home / '.local/bin/rogcontrol'
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text('#!/bin/sh\nexit 1\n')
+        launcher.chmod(0o755)
+        controller = SetupController(self.script, update_pid=999999)
+        controller._update_ready = True
+        requested = []
+        controller.closeRequested.connect(lambda: requested.append(True))
+        with patch('rogcontrol.setup_window.Path.home', return_value=home), \
+             patch('rogcontrol.setup_window.Path.read_text', return_value='0::/session.scope'):
+            controller.start()
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(.01)
+        self.assertFalse(controller.busy)
+        self.assertFalse(requested)
+        self.assertIn('Could not launch', controller.log)
+        self.assertEqual(controller.status, 'complete with warnings')
+        controller.deleteLater()
+
+    def test_unresponsive_app_prevents_installer_start(self):
+        home = Path(self.tmp.name)
+        marker = home / 'installed'
+        self.script.write_text('touch "' + str(marker) + '"\n')
+        launcher = home / '.local/bin/rogcontrol'
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text('#!/bin/sh\nexit 0\n')
+        launcher.chmod(0o755)
+        controller = SetupController(self.script, update_pid=os.getpid() + 100)
+        with patch('rogcontrol.setup_window.Path.home', return_value=home), \
+             patch('rogcontrol.setup_window.os.kill', return_value=None):
+            controller.begin_update()
+            controller._quit_deadline = time.monotonic() - 1
+            deadline = time.monotonic() + 2
+            while controller.busy and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(.01)
+        self.assertFalse(marker.exists())
+        self.assertEqual(controller.exitCode, 1)
+        self.assertIn('has not started', controller.log)
+        controller.quit_process.waitForFinished(1000)
+        controller.deleteLater()
+
+    def test_detached_window_is_isolated_from_terminal_service(self):
+        from rogcontrol.setup_window import detach_setup
+        from types import SimpleNamespace
+        commands = []
+        def spawn(command, **kwargs):
+            commands.append(command)
+            Path(command[command.index('--ready-path') + 1]).write_text('ready')
+            return SimpleNamespace(poll=lambda: None)
+        with patch('rogcontrol.setup_window.Path.read_text', side_effect=lambda *a, **k: '0::/terminal.service' if str(a[0]) == '/proc/self/cgroup' else 'ready', autospec=True), \
+             patch('rogcontrol.setup_window.shutil.which', return_value='/usr/bin/systemd-run'), \
+             patch('rogcontrol.setup_window.subprocess.Popen', side_effect=spawn), \
+             patch.dict(os.environ, {'WAYLAND_DISPLAY': 'wayland-7'}):
+            self.assertEqual(detach_setup([str(self.script), '--demo']), 0)
+        self.assertEqual(commands[0][:2], ['systemd-run', '--user'])
+        self.assertIn('--setenv=WAYLAND_DISPLAY=wayland-7', commands[0])

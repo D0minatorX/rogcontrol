@@ -38,7 +38,7 @@ class SetupEventsTests(unittest.TestCase):
         for cli, child, display, reboot, wanted in [(0,0,':1',0,True), (1,0,':1',0,False), (0,1,':1',0,False), (0,0,'',0,False), (0,0,':1',1,False)]:
             script = 'maybe_setup_window() {' + function + '\n}\n'
             script += f'SETUP_CLI={cli}; ROGCONTROL_SETUP_CHILD={child}; DISPLAY="{display}"; WAYLAND_DISPLAY=""; PENDING_REBOOT={reboot}; SCRIPT_DIR="{directory.name}"\n'
-            script += 'check_qt_runtime() { return 0; }; exec() { echo "HANDOFF $*"; }; maybe_setup_window\n'
+            script += 'check_qt_runtime() { return 0; }; python3() { echo "HANDOFF $*"; }; maybe_setup_window\n'
             result = self.run_shell(script)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual('HANDOFF' in result.stdout, wanted)
@@ -83,3 +83,13 @@ class SetupEventsTests(unittest.TestCase):
         events = [line.split('\t') for line in result.stdout.splitlines() if '\titem\tryzenadj\t' in line]
         self.assertEqual([event[4] for event in events], ['checking', 'queued', 'warning'])
         self.assertNotIn('installed', result.stdout)
+
+    def test_failed_window_start_returns_to_cli(self):
+        function = INSTALLER.read_text().split('maybe_setup_window() {', 1)[1].split('\n}\n', 1)[0]
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'setup_window.py').touch()
+            result = self.run_shell('maybe_setup_window() {' + function + '\n}\n' +
+                'SCRIPT_DIR="' + folder + '"; DISPLAY=:1; WAYLAND_DISPLAY=""; SETUP_CLI=0; PENDING_REBOOT=0; ROGCONTROL_SETUP_CHILD=0\n' +
+                'check_qt_runtime() { return 0; }; python3() { return 1; }; maybe_setup_window; echo CLI_AVAILABLE\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('CLI_AVAILABLE', result.stdout)

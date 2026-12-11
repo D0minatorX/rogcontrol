@@ -94,7 +94,7 @@ class SetupState:
             elif kind == 'reboot' and len(fields) >= 3:
                 self.reboot = fields[2] == '1'
             return
-        if re.search(r'\bwarn(?:ing)?\s*:', line, re.I) and line not in self.warnings:
+        if re.search(r'\b(?:warn(?:ing)?|error|fatal)\s*:', line, re.I) and line not in self.warnings:
             self.warnings.append(line)
         self.log = (self.log + line + '\n')[-LIMIT:]
         if self._active is not None:

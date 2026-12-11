@@ -16,7 +16,10 @@ maybe_setup_window() {
     [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] || return 0
     [ -f "$SCRIPT_DIR/setup_window.py" ] || return 0
     check_qt_runtime >/dev/null 2>&1 || return 0
-    exec python3 "$SCRIPT_DIR/setup_window.py" "$SCRIPT_DIR/install.sh"
+    if python3 "$SCRIPT_DIR/setup_window.py" "$SCRIPT_DIR/install.sh" --detach; then
+        exit 0
+    fi
+    # Startup failed before installation; retain the working terminal path.
 }
 OK="✓"; WARN="⚠"; ERR="✗"
 say()  { printf '%s %s\n' "$OK" "$*"; }
@@ -68,6 +71,8 @@ stop_running_app() {
 }
 
 restart_running_app() {
+    # The independent update window reopens the app after the complete install.
+    [ "${ROGCONTROL_SETUP_UPDATE:-0}" != 1 ] || return 0
     [ "$APP_WAS_RUNNING" = 1 ] || return 0
     if [ "$PENDING_REBOOT" = 1 ]; then
         warn "ROG Control will be ready to reopen after the required reboot."
