@@ -45,6 +45,7 @@ MAINTAINED_MODULES = (
     'test_gpu_profile_recovery',
     'test_hotkeys',
     'test_installer',
+    'test_desktop_icon_theme',
     'test_keyboard_idle',
     'test_keyboard_power',
     'test_keyboard_qt',

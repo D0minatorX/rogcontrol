@@ -337,6 +337,9 @@ python3 -m rogcontrol.qt.runtime
 
 ## 📦 Installing
 
+Version 1.0.3.7 lets the desktop launcher use the selected icon theme, with
+the bundled ROG Control icon as its fallback.
+
 Version 1.0.3.6 adds a graphical setup window for installation and in-app
 updates, with live dependency states, version and device information, password
 prompts, installation logs, and retry handling. The terminal installer remains
@@ -369,7 +372,7 @@ desktop.** The older app's updater can terminate its own installer when the
 tray service stops. The installer now refuses that unsafe path before changing
 the system; the bundled updater isolates future update terminals from the tray.
 
-For the 1.0.3.6 release archive, extract `Rog-Control-V1.0.3.6.zip`, then run:
+For the 1.0.3.7 release archive, extract `Rog-Control-V1.0.3.7.zip`, then run:
 
 ```sh
 cd rogcontrol

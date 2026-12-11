@@ -1,6 +1,6 @@
 # Maintainer: D0minatorX <fdeeb1912@gmail.com>
 pkgname=rogcontrol
-pkgver=1.0.3.6
+pkgver=1.0.3.7
 pkgrel=1
 pkgdesc="CPU/GPU power, undervolt, fans, keyboard, charge limit, and GPU mode control for ASUS ROG laptops (G614PR)"
 arch=('x86_64')
@@ -74,8 +74,7 @@ EOF
 
   # -- desktop files, icons -------------------------------------------------
   install -d "usr/share/applications"
-  sed -e "s|/home/YOUR_USERNAME/.local/share/icons/hicolor/256x256/apps/rogcontrol.png|/usr/share/icons/hicolor/256x256/apps/rogcontrol.png|" \
-      -e "s|/home/YOUR_USERNAME/.local/bin/rogcontrol|/usr/bin/rogcontrol|" \
+  sed -e "s|/home/YOUR_USERNAME/.local/bin/rogcontrol|/usr/bin/rogcontrol|" \
       "${app}/org.rogcontrol.RogControl.desktop" \
       > "usr/share/applications/org.rogcontrol.RogControl.desktop"
   sed -e "s|python3 /home/YOUR_USERNAME/.local/bin/rogcontrol-cycle-profile.py|/usr/bin/rogcontrol-cycle-profile|" \
