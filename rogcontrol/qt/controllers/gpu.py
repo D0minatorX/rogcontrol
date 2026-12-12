@@ -18,6 +18,7 @@ class GpuController(TuningController):
         self._probed, self._probing, self._mode_confirmation = False, False, None
         self._reapply_after_probe = False
         self._reboot_pending = False
+        self._mode_reboot_confirmation = False
         self._mode_epoch = 0
         self._last_mode = None
         self._demo_mode = 'Hybrid'
@@ -304,10 +305,13 @@ class GpuController(TuningController):
             pending, self._mode_confirmation = self._mode_confirmation, None
             if accepted and pending:
                 self._switch_mode(*pending)
-        elif action == 'reboot' and accepted and self._reboot_pending:
-            self._status = 'Rebooting in 5 seconds…'
-            self.stateChanged.emit()
-            QTimer.singleShot(5000, self._reboot)
+        elif action == 'reboot':
+            allowed = self._mode_reboot_confirmation or self._reboot_pending
+            self._mode_reboot_confirmation = False
+            if accepted and allowed:
+                self._status = 'Rebooting in 5 seconds…'
+                self.stateChanged.emit()
+                QTimer.singleShot(5000, self._reboot)
 
     def write(self, snapshot, baseline, caps):
         from ... import hardware as h
@@ -349,7 +353,8 @@ class GpuController(TuningController):
         self._mode_confirmation = (mode, self._live.get('mode'), self._live.get('backend'))
         body = 'Change GPU access policy to ' + mode + '? Existing processes keep their access.'
         if self._live.get('backend') != 'cardwire':
-            body = 'Change graphics mode to ' + mode + '? This may end your session or require a reboot. Save your work first. If the display MUX requires Hybrid first, only that first step will be requested.'
+            label = 'Ultimate' if mode == 'AsusMuxDgpu' else mode
+            body = 'Change graphics mode to ' + label + '? This may end your session or require a reboot. Save your work first. If the display MUX requires Hybrid first, only that first step will be requested.'
         self.confirmationRequested.emit('mode', body)
 
     def _switch_mode(self, target, previous, backend):
@@ -394,6 +399,7 @@ class GpuController(TuningController):
                 # A refused request with unknown readback cannot erase a
                 # previous pending transition. Only accepted changes prompt.
                 if reboot:
+                    self._mode_reboot_confirmation = True
                     self.confirmationRequested.emit('reboot', 'The graphics transition needs a reboot. Restart in 5 seconds?')
                 elif ok:
                     self._status += '\nVerifying daemon state…' if backend == 'cardwire' else '\nLog out to finish switching; verifying daemon state…'

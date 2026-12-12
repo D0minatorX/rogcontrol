@@ -153,6 +153,20 @@ class QtControllerTests(unittest.TestCase):
             gpu.confirm('display-power-reboot', True)
             schedule.assert_called_once()
 
+    def test_gpu_reboot_confirmation_survives_stale_daemon_refresh(self):
+        gpu = self.controller(GpuController, {})
+        gpu._live = {'backend': 'supergfxctl', 'mode': 'AsusMuxDgpu', 'modes': ['Hybrid']}
+        gpu._probed = True
+        gpu.changeMode('Hybrid')
+        gpu.confirm('mode', True)
+        _, done = self.app.submitWrite.call_args.args[1:]
+        done((True, 'accepted', 'Hybrid', True, 'none'), None)
+        gpu._live['pending_action'] = 'none'
+        gpu.after_read()
+        with patch('rogcontrol.qt.controllers.gpu.QTimer.singleShot') as schedule:
+            gpu.confirm('reboot', True)
+            schedule.assert_called_once_with(5000, gpu._reboot)
+
     def test_nvidia_boot_toggle_demo_is_isolated_and_unsupported_is_blocked(self):
         gpu = self.controller(GpuController, {})
         gpu.setDisplayPower(True)
