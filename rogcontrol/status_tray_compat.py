@@ -62,12 +62,33 @@ def install(extension, assets, remove=False):
     return old_js != new_js or old_css != new_css or asset_changed
 
 
+def extension_dir():
+    data = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share'))
+    return data / 'gnome-shell/extensions' / UUID
+
+
+def ensure(extension=None, assets=None):
+    """Re-apply the layout after a Status Tray update replaced its files.
+
+    Returns True when files changed (GNOME loads them at next login).
+    Never raises: the tray must start even if the host changed shape.
+    """
+    extension = extension_dir() if extension is None else extension
+    assets = Path(__file__).with_name('gnome-tray') if assets is None else assets
+    if not (extension / 'extension.js').exists() or not (assets / 'rogcontrolMenu.js').exists():
+        return False
+    try:
+        return install(extension, assets)
+    except (OSError, ValueError) as error:
+        print(f'ROG Control native tray layout: {error}')
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--remove', action='store_true')
     args = parser.parse_args()
-    data = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share'))
-    extension = data / 'gnome-shell/extensions' / UUID
+    extension = extension_dir()
     if not (extension / 'extension.js').exists():
         return 0
     try:

@@ -11,6 +11,29 @@ ASSETS = Path(__file__).resolve().parents[1] / 'rogcontrol/gnome-tray'
 
 
 class NativeTrayTests(unittest.TestCase):
+    def test_ensure_restores_layout_after_host_update_and_never_raises(self):
+        import tempfile
+        from unittest import mock
+        from rogcontrol import status_tray_compat as compat
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {'XDG_STATE_HOME': tmp}):
+            ext = Path(tmp) / 'ext'
+            ext.mkdir()
+            self.assertFalse(compat.ensure(ext, ASSETS))  # host not installed
+            pristine = 'x\n' + HOOK + '        original();\n    }\n'
+            (ext / 'extension.js').write_text(pristine)
+            (ext / 'stylesheet.css').write_text('theme')
+            self.assertTrue(compat.ensure(ext, ASSETS))
+            self.assertIn(CALL, (ext / 'extension.js').read_text())
+            self.assertTrue((ext / 'rogcontrolMenu.js').exists())
+            self.assertFalse(compat.ensure(ext, ASSETS))  # already applied
+            (ext / 'extension.js').write_text(pristine)  # host update wipes it
+            (ext / 'stylesheet.css').write_text('theme')
+            self.assertTrue(compat.ensure(ext, ASSETS))
+            (ext / 'extension.js').write_text('renderer rewritten')
+            self.assertFalse(compat.ensure(ext, ASSETS))
+            self.assertEqual((ext / 'extension.js').read_text(), 'renderer rewritten')
+
     def test_patch_and_remove_preserve_other_customisations(self):
         source = 'other source\n' + HOOK + '        original();\n    }\n'
         changed = transform_js(source)

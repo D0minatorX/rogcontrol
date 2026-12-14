@@ -303,9 +303,21 @@ class Tray(QObject):
             print(f'rogcontrol-tray: cannot refresh config: {error}', file=sys.stderr)
 
 
+def restore_native_layout():
+    """Status Tray updates replace its files and drop our panel; put it back."""
+    try:
+        from rogcontrol import status_tray_compat
+        if status_tray_compat.ensure():
+            print('rogcontrol-tray: native tray panel restored after a Status Tray '
+                  'update; GNOME shows it at next login', file=sys.stderr)
+    except Exception as error:  # never block the tray on the cosmetic patch
+        print(f'rogcontrol-tray: cannot restore native tray panel: {error}', file=sys.stderr)
+
+
 def main():
     if startup_deferred():
         return 0
+    restore_native_layout()
     app = QApplication(sys.argv)
     app.setApplicationName('ROG Control tray')
     tray = Tray()
