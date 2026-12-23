@@ -337,6 +337,8 @@ python3 -m rogcontrol.qt.runtime
 
 ## 📦 Installing
 
+Version 1.0.3.8 restores the native tray panel after Status Tray updates.
+
 Version 1.0.3.7 lets the desktop launcher use the selected icon theme, with
 the bundled ROG Control icon as its fallback.
 
@@ -372,7 +374,7 @@ desktop.** The older app's updater can terminate its own installer when the
 tray service stops. The installer now refuses that unsafe path before changing
 the system; the bundled updater isolates future update terminals from the tray.
 
-For the 1.0.3.7 release archive, extract `Rog-Control-V1.0.3.7.zip`, then run:
+For the 1.0.3.8 release archive, extract `Rog-Control-V1.0.3.8.zip`, then run:
 
 ```sh
 cd rogcontrol
