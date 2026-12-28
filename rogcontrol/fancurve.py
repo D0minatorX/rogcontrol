@@ -73,6 +73,7 @@ def _spread_temps(points, min_gap=MIN_TEMP_GAP):
     pts = [[int(t), int(p)] for t, p in points]
     for i in range(1, len(pts)):
         pts[i][0] = max(pts[i][0], min(TEMP_MAX, pts[i - 1][0] + min_gap))
+        pts[i][1] = max(pts[i][1], pts[i - 1][1])  # asus-wmi rejects a falling pwm
     for i in range(len(pts) - 2, -1, -1):
         pts[i][0] = min(pts[i][0], max(TEMP_MIN, pts[i + 1][0] - min_gap))
     return pts
@@ -259,6 +260,12 @@ def move_point(points, index, temp, pct, min_gap=MIN_TEMP_GAP):
     high = max(low, high)
     pts[index] = [_clamp(int(round(temp)), low, high),
                   _clamp(int(round(pct)), PCT_MIN, PCT_MAX)]
+    new = pts[index][1]
+    for i, point in enumerate(pts):
+        if i < index:
+            point[1] = min(point[1], new)
+        elif i > index:
+            point[1] = max(point[1], new)
     return pts
 
 

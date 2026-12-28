@@ -68,6 +68,35 @@ echo applied
         self.assertEqual(self.calls('aura'), 1)
 
 
+class FanCurveTests(HelperTestCase):
+    def setUp(self):
+        super().setUp()
+        self.hwmon = self.root / 'hwmon'
+        self.hwmon.mkdir()
+        # Test a copy pointed at temp files; never the real hwmon node.
+        source = HELPER.read_text()
+        line = 'FAN_HWMON=$(find_hwmon_by_name asus_custom_fan_curve)'
+        self.assertEqual(source.count(line), 1)
+        self.helper = self.root / 'helper'
+        self.helper.write_text(source.replace(line, f'FAN_HWMON=$(echo "{self.hwmon}")'))
+
+    def fan(self, pwms):
+        values = [str(v) for i, pwm in enumerate(pwms) for v in (30 + i * 5, pwm)]
+        return self.run_helper(self.helper, 'fan', '2', *values)
+
+    def test_falling_curve_writes_nothing(self):
+        result = self.fan([10, 20, 30, 40, 50, 45, 60, 70])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('decreases at point 6', result.stderr)
+        self.assertEqual(list(self.hwmon.iterdir()), [])
+
+    def test_valid_curve_writes_all_points_and_enables(self):
+        result = self.fan([10, 20, 30, 40, 40, 50, 60, 70])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(list(self.hwmon.glob('pwm2_auto_point*'))), 16)
+        self.assertEqual((self.hwmon / 'pwm2_enable').read_text().strip(), '1')
+
+
 class PsrRollbackTests(HelperTestCase):
     def setUp(self):
         super().setUp()

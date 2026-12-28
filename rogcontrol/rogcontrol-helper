@@ -963,6 +963,16 @@ case "$1" in
             echo "Expected 16 values (8 temp/pwm pairs), got $#" >&2
             exit 1
         fi
+        # asus-wmi rejects (-EINVAL) a curve that falls; check all of it
+        # before writing any point.
+        VALUES=("$@")
+        for ((i = 0; i < 16; i++)); do
+            is_int "${VALUES[i]}" || { echo "Invalid fan value: ${VALUES[i]}" >&2; exit 1; }
+            if [ "$i" -ge 2 ] && [ "${VALUES[i]}" -lt "${VALUES[i-2]}" ]; then
+                echo "fan curve decreases at point $((i / 2 + 1)) (channel $CH): ${VALUES[i]} < ${VALUES[i-2]}; nothing was changed" >&2
+                exit 1
+            fi
+        done
         FAN_HWMON=$(find_hwmon_by_name asus_custom_fan_curve) || {
             echo "asus_custom_fan_curve hwmon device not found" >&2
             exit 1

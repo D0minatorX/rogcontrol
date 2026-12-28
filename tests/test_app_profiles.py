@@ -131,6 +131,23 @@ class AppProfilesUiTests(unittest.TestCase):
         self.assertTrue(row['available'])
         self.assertEqual(row['value'], 30000)
 
+    def test_add_point_clamps_between_neighbours(self):
+        from PySide6.QtCore import QObject, Signal
+        from rogcontrol.qt.controllers.app_profiles import AppProfilesController
+
+        class App(QObject):
+            configChanged = Signal()
+            busy = False
+            demo = False
+            config = {'app_profiles': {EXE: {'fans': {'1': [[30, 20], [60, 50], [90, 80]]}}}}
+            tuningPages = {}
+
+        controller = AppProfilesController(App())
+        controller.select(EXE)
+        for temperature, percent, expected in ((45, 5, 20), (75, 100, 80)):
+            index = controller.addPoint('1', temperature, percent)
+            self.assertEqual(controller._draft['fans']['1'][index], [temperature, expected])
+
     def test_controller_saves_boost_and_page_renders_tile_and_dialog(self):
         from PySide6.QtCore import QObject, QUrl, Signal, Property
         from PySide6.QtQuick import QQuickView

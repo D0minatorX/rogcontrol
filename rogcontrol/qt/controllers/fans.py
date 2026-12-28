@@ -5,6 +5,7 @@ import math
 from PySide6.QtCore import Signal, Property, Slot
 from .tuning import TuningController
 
+MISMATCH_GRACE_S = 8
 DEFAULT_CURVE = [[30, 20], [45, 30], [60, 45], [75, 65], [90, 100]]
 
 
@@ -16,6 +17,7 @@ class FansController(TuningController):
         self._calibration_confirmed = None
         self._nudge_pending = False
         self._demo_boost_until = 0
+        self._mismatch_since, self._mismatch_profile = {}, None
         super().__init__(app, parent)
         self.stateChanged.connect(self.detailsChanged.emit)
 
@@ -87,6 +89,9 @@ class FansController(TuningController):
         if any(abs(point[0] - temperature) < 1 for point in points):
             return -1
         index = next((i for i, point in enumerate(points) if point[0] > temperature), len(points))
+        low = points[index - 1][1] if index else 0
+        high = points[index][1] if index < len(points) else 100
+        percent = max(low, min(high, percent))
         points.insert(index, [temperature, percent])
         self._values[channel] = points
         self.stateChanged.emit()
@@ -110,6 +115,15 @@ class FansController(TuningController):
         enabled = h.read_fan_curve_enabled()
         held = {ch: h.read_fan_curve_points(ch) for ch in h.FAN_CHANNELS} if caps.get('fan_curve') else {}
         mismatch = [h.FAN_LABELS[ch] for ch in fans if enabled.get(ch) is False or held.get(ch) is None or not fancurve.curve_matches_hardware(fans[ch], held[ch])]
+        # Polls can be milliseconds apart (stateChanged) and a profile switch
+        # takes seconds, so require a continuous mismatch, not a poll count.
+        now, profile = time.monotonic(), cfg.get('current_profile')
+        fresh = now - getattr(self, '_last_sample', now) <= 5
+        self._last_sample = now
+        since = self._mismatch_since if fresh and self._mismatch_profile == profile else {}
+        self._mismatch_profile = profile
+        self._mismatch_since = {name: since.get(name, now) for name in mismatch}
+        mismatch = [name for name in mismatch if now - self._mismatch_since[name] >= MISMATCH_GRACE_S]
         boost = h.read_fan_boost()
         return {'rpms': h.read_fan_rpms() if caps.get('fan_rpm') else {}, 'enabled': enabled,
                 'mismatch': mismatch, 'boost_seconds': max(0, int(boost['until'] - time.time())) if boost else 0,

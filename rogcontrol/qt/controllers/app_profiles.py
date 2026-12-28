@@ -260,6 +260,9 @@ class AppProfilesController(QObject):
         if any(point[0] == temperature for point in points):
             return -1
         index = next((i for i, point in enumerate(points) if point[0] > temperature), len(points))
+        low = points[index - 1][1] if index else 0
+        high = points[index][1] if index < len(points) else 100
+        percent = max(low, min(high, percent))
         points.insert(index, [temperature, percent])
         self.changed.emit()
         return index

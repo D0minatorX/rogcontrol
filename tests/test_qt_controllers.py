@@ -323,6 +323,51 @@ class QtControllerTests(unittest.TestCase):
             clear.assert_called_once()
             restore.assert_called_once_with(self.app.config)
 
+    def test_add_point_clamps_between_neighbours(self):
+        from rogcontrol.qt.controllers.fans import FansController
+        fans = self.controller(FansController, {'fan_curve': True})
+        fans._values['1'] = [[30, 20], [60, 50], [90, 80]]
+        for temperature, percent, expected in ((45, 5, 20), (75, 100, 80)):
+            index = fans.addPoint('1', temperature, percent)
+            self.assertEqual(fans._values['1'][index], [temperature, expected])
+
+    def test_fan_mismatch_is_reported_only_after_grace_period(self):
+        from rogcontrol import hardware
+        from rogcontrol.qt.controllers.fans import FansController
+        fans = self.controller(FansController, {'fan_curve': True})
+        curve = [[30, 20], [90, 80]]
+        config = {'current_profile': 'Balanced', 'profiles': {
+            name: {'fans': {'1': curve}} for name in ('Balanced', 'Quiet')}}
+        label = hardware.FAN_LABELS['1']
+        with patch('rogcontrol.config.load_config', return_value=config), \
+             patch('rogcontrol.hardware.read_fan_curve_enabled', return_value={'1': False}) as enabled, \
+             patch('rogcontrol.hardware.read_fan_curve_points', return_value=None), \
+             patch('rogcontrol.hardware.read_fan_boost', return_value=None), \
+             patch('rogcontrol.fancurve.curve_matches_hardware', return_value=True), \
+             patch('rogcontrol.hardware.read_fan_rpms', return_value={}), \
+             patch('rogcontrol.qt.controllers.fans.time.monotonic') as clock:
+            def poll(at):
+                clock.return_value = at
+                return fans.sample({'fan_curve': True})['mismatch']
+            for at in (0, 0.01, 2, 5):
+                self.assertEqual(poll(at), [])
+            self.assertEqual(poll(8), [label])
+            enabled.return_value = {'1': True}
+            with patch('rogcontrol.hardware.read_fan_curve_points', return_value=[]):
+                self.assertEqual(poll(10), [])
+            enabled.return_value = {'1': False}
+            for at in (12, 15, 18):
+                self.assertEqual(poll(at), [])
+            self.assertEqual(poll(20), [label])
+            config['current_profile'] = 'Quiet'
+            for at in (22, 25, 28):
+                self.assertEqual(poll(at), [])
+            self.assertEqual(poll(30), [label])
+            # A gap over 5 s (page closed, suspend) restarts the timer.
+            for at in (40, 43, 46):
+                self.assertEqual(poll(at), [])
+            self.assertEqual(poll(48), [label])
+
     def test_cpu_clock_range_keeps_boost_maximum_when_boost_is_off(self):
         import tempfile
         from pathlib import Path

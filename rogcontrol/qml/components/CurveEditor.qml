@@ -27,6 +27,8 @@ ColumnLayout {
         var low = index ? copy[index-1][0]+1 : 0
         var high = index+1 < copy.length ? copy[index+1][0]-1 : 100
         copy[index] = [Math.max(low, Math.min(high, Math.round(temperature))), Math.max(0, Math.min(100, Math.round(percent)))]
+        for (var i = 0; i < copy.length; i++)
+            if (i !== index) copy[i] = [copy[i][0], i < index ? Math.min(dragBase[i][1], copy[index][1]) : Math.max(dragBase[i][1], copy[index][1])]
         dragPoints = copy
     }
     function finishDrag() {

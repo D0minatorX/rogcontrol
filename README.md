@@ -337,6 +337,10 @@ python3 -m rogcontrol.qt.runtime
 
 ## 📦 Installing
 
+Version 1.0.4.0 fixes fan curve apply failing (Invalid argument) when a curve
+dips; curves are now kept non-decreasing; hides the transient "curve mismatch"
+warning during profile switches.
+
 Version 1.0.3.9 fixes the undervolt crash-loop safety, makes keyboard input
 access opt-in, and verifies update and package checksums (with Decky plugin
 0.1.8).
@@ -378,7 +382,7 @@ desktop.** The older app's updater can terminate its own installer when the
 tray service stops. The installer now refuses that unsafe path before changing
 the system; the bundled updater isolates future update terminals from the tray.
 
-For the 1.0.3.9 release archive, extract `Rog-Control-V1.0.3.9.zip`, then run:
+For the 1.0.4.0 release archive, extract `Rog-Control-V1.0.4.0.zip`, then run:
 
 ```sh
 cd rogcontrol
