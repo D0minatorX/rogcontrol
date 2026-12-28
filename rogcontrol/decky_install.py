@@ -21,6 +21,12 @@ def plugin_root(home=None):
     return base / "homebrew" / "plugins" / PLUGIN_DIRECTORY
 
 
+def can_install(plugin_root_path=None):
+    """Whether this user can replace the plugin folder (needs its parent)."""
+    root = Path(plugin_root_path) if plugin_root_path else plugin_root()
+    return os.access(root.parent, os.W_OK)
+
+
 def detect_installation(plugin_root_path=None):
     root = Path(plugin_root_path) if plugin_root_path else plugin_root()
     manifest_path = root / "package.json"

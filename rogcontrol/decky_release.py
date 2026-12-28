@@ -53,6 +53,13 @@ def _read_url(url, timeout, max_bytes=None):
         return response.read()
 
 
+def parse_checksum(data):
+    """The lowercase digest in a ``.sha256`` file, or None if malformed."""
+    match = re.fullmatch(r"([0-9a-fA-F]{64})(?:\s+.+)?",
+                         data.decode("ascii", "replace").strip())
+    return match.group(1).lower() if match else None
+
+
 def check_for_update(installed_version=None, timeout=10):
     """Find the latest release only when it carries a verifiable plugin ZIP."""
     try:
@@ -171,12 +178,10 @@ def download_and_stage(asset_url, sha256_url, version, timeout=120):
     archive_data = _read_url(asset_url, timeout, MAX_ARCHIVE_BYTES)
     digest_text = _read_url(sha256_url,
                             max(1, deadline - time.monotonic()), 4096)
-    digest_text = digest_text.decode("ascii").strip()
-    match = re.fullmatch(r"([0-9a-fA-F]{64})(?:\s+.+)?", digest_text)
-    if not match:
+    expected = parse_checksum(digest_text)
+    if not expected:
         raise ValueError("plugin release checksum is malformed")
-    actual_digest = hashlib.sha256(archive_data).hexdigest()
-    if actual_digest.lower() != match.group(1).lower():
+    if hashlib.sha256(archive_data).hexdigest() != expected:
         raise ValueError("plugin release checksum does not match the download")
 
     directory = tempfile.mkdtemp(prefix="rogcontrol-decky-")

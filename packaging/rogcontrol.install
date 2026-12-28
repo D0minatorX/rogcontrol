@@ -2,9 +2,17 @@ pkgname=rogcontrol
 helper_src=/usr/share/${pkgname}/rogcontrol-helper
 helper_dst=/usr/local/bin/rogcontrol-helper
 sudoers=/etc/sudoers.d/${pkgname}
+lib_src=/usr/share/${pkgname}/lib
+lib_dst=/usr/local/lib/rogcontrol
+helper_modules="nvidia_api nvidia_clocks aura_power nvidia_boot"
 
 _install_helper() {
 	install -o root -g root -m 755 "${helper_src}" "${helper_dst}"
+	install -d -o root -g root -m 755 "${lib_dst}"
+	local mod
+	for mod in ${helper_modules}; do
+		install -o root -g root -m 644 "${lib_src}/${mod}.py" "${lib_dst}/${mod}.py"
+	done
 }
 
 _setup_sudoers() {
@@ -35,9 +43,8 @@ post_install() {
 	cat <<-EOF
 	==> rogcontrol installed.
 	==> Enable the user services you want, e.g.:
-	==>   systemctl --user enable --now rogcontrol-apply.service
-	==>   systemctl --user enable --now rogcontrol-enforcer.service
-	==>   systemctl --user enable --now rogcontrol-tray.service
+	==>   systemctl --user enable --now rogcontrol-apply.service rogcontrol-enforcer.service rogcontrol-tray.service
+	==>   systemctl --user enable rogcontrol-session.service
 	==> ryzenadj (AMD CPU power limits) and rogauracore (some keyboard
 	==> models) are AUR packages, not pulled in automatically.
 	EOF
@@ -49,6 +56,14 @@ post_upgrade() {
 }
 
 pre_remove() {
+	# Input access rules the helper adds when bindings or Fn Lock are enabled.
+	rm -f /etc/udev/rules.d/70-rogcontrol-input.rules /etc/modules-load.d/rogcontrol-uinput.conf
 	rm -f "${helper_dst}"
+	local mod
+	for mod in ${helper_modules}; do
+		rm -f "${lib_dst}/${mod}.py"
+	done
+	rm -rf "${lib_dst}/__pycache__"
+	rmdir "${lib_dst}" 2>/dev/null || true
 	rm -f "${sudoers}"
 }

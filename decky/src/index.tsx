@@ -3,7 +3,7 @@ import { callable, definePlugin } from "@decky/api";
 import { useCallback, useEffect, useRef, useState } from "react";
 type State = { protocol_version?: number; profiles: string[]; current_profile: string | null; cpu: { boost: boolean | null; max_freq_mhz: number }; gpu?: { clock_limit_mhz: number | null }; capabilities: { boost: boolean; max_freq: boolean; clock_range_mhz: [number, number] | null; gpu_clock_range_mhz?: [number, number] | null } };
 type Telemetry = { cpu_temp: number | null; gpu_temp: number | null; gpu_status?: string; cpu_usage?: number | null; cpu_clock_mhz?: number | null; cpu_power_w?: number | null; gpu_usage?: number | null; gpu_clock_mhz?: number | null; gpu_power_w?: number | null; fans: Record<string, number | null>; current_profile?: string | null };
-type Result = { ok: boolean; error?: string; message?: string; available?: boolean; version?: string };
+type Result = { ok: boolean; error?: string; message?: string; available?: boolean; version?: string; writable?: boolean };
 const getInstalledVersion = callable<[], Result>("get_installed_version");
 const getState = callable<[], State | Result>("get_state");
 const getTelemetry = callable<[], Telemetry | Result>("get_telemetry");
@@ -53,6 +53,7 @@ function Content() {
   const [cpuClock, setCpuClock] = useState(0);
   const [gpuClock, setGpuClock] = useState(0);
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [updateWritable, setUpdateWritable] = useState(true);
   const [version, setVersion] = useState<string | null>(null);
   const profile = useRef<string | null>(null);
   const busyRef = useRef(false);
@@ -94,6 +95,7 @@ function Content() {
   };
   if (!state) return <PanelSection title="ROG Control"><PanelSectionRow><ButtonItem layout="below" onClick={() => void refresh().then(() => setError("")).catch((e) => setError(String(e)))}>{error || "Connecting to ROG Control…"} — retry</ButtonItem></PanelSectionRow></PanelSection>;
   const cpu = state.capabilities.clock_range_mhz; const gpu = state.capabilities.gpu_clock_range_mhz;
+  const ceilingOff = state.capabilities.boost && state.cpu.boost === false;
   const age = sampleAt == null ? null : Math.max(0, Math.floor((now - sampleAt) / 1000));
   return <>
     <PanelSection title="Live hardware"><PanelSectionRow><div style={{ padding: "4px 0", width: "100%" }}>
@@ -116,8 +118,8 @@ function Content() {
       {feedback === "cpu" && (message || error) && <PanelSectionRow><div style={{ padding: "4px 0" }}>{error || message}</div></PanelSectionRow>}
       {state.capabilities.boost && <PanelSectionRow><ToggleField label="Turbo Boost" checked={Boolean(state.cpu.boost)} disabled={busy} onChange={(value) => void perform("Applying CPU boost…", () => setCpuBoost(value), "CPU boost applied", "cpu")} /></PanelSectionRow>}
       {state.capabilities.max_freq && cpu && <>
-        <PanelSectionRow><SliderField label="Clock ceiling" description={cpuClock ? `${cpuClock} MHz` : "No limit"} min={cpu[0]} max={cpu[1]} step={100} disabled={busy} value={Math.max(cpu[0], Math.min(cpu[1], cpuClock || cpu[1]))} onChange={setCpuClock} /></PanelSectionRow>
-        <PanelSectionRow><ButtonItem layout="below" disabled={busy || !cpuClock} onClick={() => void perform("Applying CPU ceiling…", () => setCpuMaxFreq(cpuClock), "CPU ceiling applied", "cpu")}>Apply CPU ceiling</ButtonItem></PanelSectionRow>
+        <PanelSectionRow><SliderField label="Clock ceiling" description={ceilingOff ? "Not applied while Turbo Boost is off" : cpuClock ? `${cpuClock} MHz` : "No limit"} min={cpu[0]} max={cpu[1]} step={100} disabled={busy || ceilingOff} value={Math.max(cpu[0], Math.min(cpu[1], cpuClock || cpu[1]))} onChange={setCpuClock} /></PanelSectionRow>
+        <PanelSectionRow><ButtonItem layout="below" disabled={busy || ceilingOff || !cpuClock} onClick={() => void perform("Applying CPU ceiling…", () => setCpuMaxFreq(cpuClock), "CPU ceiling applied", "cpu")}>Apply CPU ceiling</ButtonItem></PanelSectionRow>
         <PanelSectionRow><ButtonItem layout="below" disabled={busy} onClick={() => void perform("Clearing CPU ceiling…", () => setCpuMaxFreq(0), "CPU ceiling cleared", "cpu")}>No CPU limit</ButtonItem></PanelSectionRow>
       </>}
     </PanelSection>
@@ -132,9 +134,9 @@ function Content() {
     </PanelSection>
     <PanelSection title="Updates"><PanelSectionRow><div style={{ opacity: 0.75, padding: "4px 0" }}>Installed: {version ? `v${version}` : "Unavailable"}</div></PanelSectionRow>{feedback === "updates" && (message || error) && <PanelSectionRow><div style={{ padding: "4px 0" }}>{error || message}</div></PanelSectionRow>}<PanelSectionRow><ButtonItem layout="below" disabled={busy} onClick={() => {
       busyRef.current = true; setBusy(true); setFeedback("updates"); setMessage("Checking for updates…"); setError("");
-      void checkForUpdate().then((r) => { if (!r.ok || r.error) throw new Error(r.error || "Update check failed"); setUpdateAvailable(Boolean(r.available)); setMessage(r.available ? `Version ${r.version} available` : "No update available"); }).catch((e) => { setMessage(""); setError(String(e)); }).finally(() => { busyRef.current = false; setBusy(false); });
+      void checkForUpdate().then((r) => { if (!r.ok || r.error) throw new Error(r.error || "Update check failed"); setUpdateAvailable(Boolean(r.available)); setUpdateWritable(r.writable !== false); setMessage(!r.available ? "No update available" : r.writable === false ? `Version ${r.version} available. Install it from the ROG Control desktop app: System → Updates.` : `Version ${r.version} available`); }).catch((e) => { setMessage(""); setError(String(e)); }).finally(() => { busyRef.current = false; setBusy(false); });
     }}>Check for updates</ButtonItem></PanelSectionRow>
-    {updateAvailable && <PanelSectionRow><ButtonItem layout="below" disabled={busy} onClick={() => {
+    {updateAvailable && updateWritable && <PanelSectionRow><ButtonItem layout="below" disabled={busy} onClick={() => {
       busyRef.current = true; setBusy(true); setFeedback("updates"); setMessage("Installing update…"); setError("");
       void installUpdate().then((r) => { if (!r.ok) throw new Error(r.error || "Update failed"); setUpdateAvailable(false); setMessage(r.message || "Update installed. Reload Decky to activate it."); }).catch((e) => { setMessage(""); setError(String(e)); }).finally(() => { busyRef.current = false; setBusy(false); });
     }}>Install update</ButtonItem></PanelSectionRow>}</PanelSection>

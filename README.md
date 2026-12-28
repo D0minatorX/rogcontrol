@@ -337,6 +337,10 @@ python3 -m rogcontrol.qt.runtime
 
 ## 📦 Installing
 
+Version 1.0.3.9 fixes the undervolt crash-loop safety, makes keyboard input
+access opt-in, and verifies update and package checksums (with Decky plugin
+0.1.8).
+
 Version 1.0.3.8 restores the native tray panel after Status Tray updates.
 
 Version 1.0.3.7 lets the desktop launcher use the selected icon theme, with
@@ -374,7 +378,7 @@ desktop.** The older app's updater can terminate its own installer when the
 tray service stops. The installer now refuses that unsafe path before changing
 the system; the bundled updater isolates future update terminals from the tray.
 
-For the 1.0.3.8 release archive, extract `Rog-Control-V1.0.3.8.zip`, then run:
+For the 1.0.3.9 release archive, extract `Rog-Control-V1.0.3.9.zip`, then run:
 
 ```sh
 cd rogcontrol
@@ -474,8 +478,9 @@ performed by other applications or the firmware.
   while logind reports a locked/inactive local graphical session and reconnects
   after resume. Release held keys before enabling Fn Lock. Input availability is checked before enabling the controls.
 
-Run the updated installer to install `python-evdev`, load `uinput`, and update the
-background service. Its udev rules grant the active local session access to the
+Run the updated installer to install `python-evdev` and update the background
+service. Enabling key bindings or Fn Lock loads `uinput` and installs udev rules
+(removed again when both are off) that grant the active local session access to the
 ASUS WMI hotkeys, the supported `19b6` keyboard, and `/dev/uinput`. They do not add
 users to the `input` group or make devices world-writable. Software Fn Lock needs
 access to the full built-in keyboard stream to forward normal typing; ordinary

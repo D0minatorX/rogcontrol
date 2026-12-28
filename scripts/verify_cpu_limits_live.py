@@ -60,7 +60,10 @@ def close_enough(actual, wanted):
 
 def settings_digest(data):
     value = json.loads(data)
-    value.pop('clean_shutdown', None)  # enforcer's normal stop bookkeeping
+    # The enforcer's normal stop and boot-tracking bookkeeping.
+    for key in ('clean_shutdown', 'boot_id', 'boot_started', 'boot_proven_id',
+                'boot_fail_count', 'safety_tripped'):
+        value.pop(key, None)
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 

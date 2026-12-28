@@ -411,6 +411,19 @@ class KeyboardController(SettingsController):
             block = self.app.config.setdefault(section, deepcopy(self._data.get(section, {})))
             (block.setdefault('map', {}) if section == 'fn_lock' and key not in ('enabled', 'media') else block)[key] = value
             self.app.configChanged.emit()
+        elif key == 'enabled':
+            def access():
+                from ... import config, hardware
+                cfg = config.load_config()
+                mutate(cfg)
+                wanted = any(isinstance(cfg.get(name), dict) and cfg[name].get('enabled') is True
+                             for name in ('key_bindings', 'fn_lock'))
+                if not value and wanted:
+                    return None
+                ok, message = hardware.run_helper_logged('inputaccess', int(wanted), source='hotkeys')
+                # Turning a feature off must be saved even if cleanup fails.
+                return (ok, message) if value else None
+            self.physical(access, mutate)
         else:
             self.persist(mutate)
 
@@ -475,13 +488,13 @@ class KeyboardController(SettingsController):
                 # kbd_color is a list, whereas save_deferred accepts nested
                 # mappings. Use its target guard against fresh state and retain
                 # the existing list schema for the top-level profile colour.
-                with selection_lock():
-                    latest = config.load_config()
+                def set_colour(latest):
                     status, _ = config.deferred_save_target(latest, captured_active)
                     if status != config.SAVE_OK or target not in latest.get('profiles', {}):
                         raise RuntimeError('Profile changed or was deleted; colour was not saved.')
                     latest['profiles'][target]['kbd_color'] = value
-                    config.save_config(latest)
+                with selection_lock():
+                    config.update_config(set_colour)
         self.write(save)
 
     @Slot()

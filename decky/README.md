@@ -2,7 +2,9 @@
 
 This plugin exposes saved ROG Control profiles, the active profile's CPU
 Turbo Boost setting, CPU and GPU clock ceilings, and live hardware readings
-in Decky Quick Access while using Gamescope. Version 0.1.7 accompanies the
+in Decky Quick Access while using Gamescope. Version 0.1.8 respects the desktop app's
+safety trip, shares its hardware lock, and no longer writes GPU clocks when
+refreshing. Version 0.1.7 accompanies the
 ROG Control session-check fix for Aura Glass/Joydesk Game Mode that keeps
 GNOME logged in. Update the desktop app from the matching source as well:
 older profile workers check only the primary login and reject requests when
@@ -13,7 +15,8 @@ Version 0.1.5 hides the routine
 “Updated … ago” line while retaining loading, stale, and error messages. Matching CPU
 and GPU cards show usage, current clock, temperature, and power draw,
 with a separate fan-speed row. Readings refresh
-approximately once per second when the hardware responds in time.
+approximately once per second when the hardware responds in time; NVIDIA GPU
+readings refresh about every 10 seconds to avoid querying the GPU more than needed.
 
 CPU usage measures aggregate busy time across all cores over a short sampling
 interval; CPU clock shows the highest current clock across cpufreq policies.
@@ -30,7 +33,7 @@ profile completion and cannot provide every plugin feature. The plugin
 uses ROG Control's command line and saved profile configuration; CPU controls
 are shown only when the kernel exposes them. The profile chooser submits a
 profile request through ROG Control's background worker. CPU edits are saved
-to the active profile and applied immediately.
+to the active profile after they have been applied successfully.
 
 ## Install from the ZIP
 
@@ -49,9 +52,10 @@ The **Check for plugin updates** section reads the latest release from
 [ROG Control Releases](https://github.com/D0minatorX/rogcontrol/releases).
 An update is installed only when that release includes the versioned
 `ROG-Control-Decky-vX.Y.Z.zip` package and its `.sha256` sidecar. Reload Decky
-after updating to activate the new backend and frontend. Decky must run its
-backend with permission to write the plugin folder; if it cannot, use the
-desktop app’s System → Updates page or the ZIP installer instead.
+after updating to activate the new backend and frontend. In-plugin install is
+offered only when your user can write to Decky's plugins folder (normally it is
+owned by root); otherwise use the desktop app’s System → Updates page or the
+ZIP installer instead.
 
 For maintainers, build an installable package with:
 

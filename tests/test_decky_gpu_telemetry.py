@@ -11,7 +11,7 @@ class DeckyGpuTelemetryTests(unittest.TestCase):
         self.caps = {'nvidia': True, 'cpu_clock': None}
 
     def test_state_reports_saved_gpu_ceiling_and_supported_range(self):
-        with mock.patch.object(decky.profile_requests, 'hardware_apply_lock', return_value=nullcontext()), mock.patch.object(decky.hardware, 'gpu_clock_limit_supported', return_value=True), mock.patch.object(decky.hardware, 'detect_gpu_max_clock', return_value=2400):
+        with mock.patch.object(decky.profile_requests, 'hardware_apply_lock', return_value=nullcontext()), mock.patch.object(decky.hardware, 'gpu_clock_limit_support_cached', return_value=None), mock.patch.object(decky.hardware, 'have_cmd', return_value=True), mock.patch.object(decky.hardware, 'nvidia_access_error', return_value=None), mock.patch.object(decky.hardware, 'dgpu_is_suspended', return_value=False), mock.patch.object(decky.hardware, 'detect_gpu_max_clock', return_value=2400):
             state = decky.get_state(self.cfg, self.caps)
         self.assertEqual(state['gpu']['clock_limit_mhz'], 1500)
         self.assertEqual(state['capabilities']['gpu_clock_range_mhz'], [200, 2400])

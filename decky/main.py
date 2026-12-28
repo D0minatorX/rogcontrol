@@ -12,7 +12,7 @@ import decky
 
 
 class Plugin:
-    def _command(self, args, timeout, privileged=False):
+    def _command(self, args, timeout):
         user_home = Path(getattr(decky, "DECKY_USER_HOME", Path.home()))
         launcher = user_home / ".local" / "bin" / "rogcontrol"
         if not launcher.is_file():
@@ -43,23 +43,25 @@ class Plugin:
                 env.pop(key, None)
         env["PATH"] = f"/usr/bin:/bin:{user_home}/.local/bin"
         env["HOME"] = str(user_home)
-        if os.geteuid() == 0:
-            account = pwd.getpwuid(user_home.stat().st_uid)
+        root = os.geteuid() == 0
+        uid = user_home.stat().st_uid if root else os.getuid()
+        runtime = Path(f"/run/user/{uid}")
+        if runtime.is_dir():
+            env["XDG_RUNTIME_DIR"] = str(runtime)
+            if (runtime / "bus").exists():
+                env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime}/bus"
+        elif root:
+            env.pop("XDG_RUNTIME_DIR", None)
+            env.pop("DBUS_SESSION_BUS_ADDRESS", None)
+        if root:
+            account = pwd.getpwuid(uid)
             env["USER"] = account.pw_name
             env["LOGNAME"] = account.pw_name
-            runtime = Path(f"/run/user/{account.pw_uid}")
-            if runtime.is_dir():
-                env["XDG_RUNTIME_DIR"] = str(runtime)
-                if (runtime / "bus").exists():
-                    env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime}/bus"
-            else:
-                env.pop("XDG_RUNTIME_DIR", None)
-                env.pop("DBUS_SESSION_BUS_ADDRESS", None)
-            if not privileged:
-                runuser = shutil.which("runuser")
-                if not runuser:
-                    raise RuntimeError("Cannot switch to the Decky user to access ROG Control")
-                argv = [runuser, "--user", account.pw_name, "--", *argv]
+            # The launcher is user-writable: never run it as root.
+            runuser = shutil.which("runuser")
+            if not runuser:
+                raise RuntimeError("Cannot switch to the Decky user to access ROG Control")
+            argv = [runuser, "--user", account.pw_name, "--", *argv]
 
         completed = subprocess.run(
             argv, capture_output=True, text=True, timeout=timeout, env=env,
@@ -73,9 +75,9 @@ class Plugin:
             raise RuntimeError(result.get("error") or "ROG Control request failed")
         return result
 
-    async def _call(self, args, timeout=30, privileged=False):
+    async def _call(self, args, timeout=30):
         try:
-            return await asyncio.to_thread(self._command, args, timeout, privileged)
+            return await asyncio.to_thread(self._command, args, timeout)
         except Exception as error:
             return {"ok": False, "error": str(error)}
 
@@ -98,7 +100,7 @@ class Plugin:
         return result.get("telemetry") if result.get("ok") else result
 
     async def set_gpu_clock_limit(self, mhz: int):
-        return await self._call(["gpu", str(mhz)])
+        return await self._call(["gpu", str(mhz)], timeout=90)
 
     async def set_profile(self, name: str):
         result = await self._call(["profile", name])
@@ -119,16 +121,16 @@ class Plugin:
         return {"ok": False, "error": "Profile application has not finished; check ROG Control."}
 
     async def set_cpu_boost(self, enabled: bool):
-        return await self._call(["cpu", "boost", "on" if enabled else "off"])
+        return await self._call(["cpu", "boost", "on" if enabled else "off"], timeout=90)
 
     async def set_cpu_max_freq(self, mhz: int):
-        return await self._call(["cpu", "max-freq", str(mhz)])
+        return await self._call(["cpu", "max-freq", str(mhz)], timeout=90)
 
     async def check_for_update(self):
         return await self._call(["update-check"])
 
     async def install_update(self):
-        result = await self._call(["update-install"], timeout=180, privileged=(os.geteuid() == 0))
+        result = await self._call(["update-install"], timeout=180)
         if result.get("ok"):
             result["message"] = "Update installed. Reload Decky to activate it."
         return result

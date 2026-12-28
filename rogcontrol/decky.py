@@ -25,18 +25,13 @@ def get_state(config_data=None, caps=None):
     gpu = profile.get("gpu") or {}
     maximum = None
     supported = False
-    if detected.get("nvidia") and not hardware.dgpu_is_suspended():
-        with profile_requests.hardware_apply_lock():
-            # Reread under the lock when inspecting the live profile: the probe
-            # reapplies its saved ceiling and must not restore a stale value.
-            if config_data is None:
-                cfg = config.load_config()
-                name = cfg.get("current_profile")
-                profile = (cfg.get("profiles") or {}).get(name) or {}
-                cpu = profile.get("cpu") or {}
-                gpu = profile.get("gpu") or {}
-            maximum = hardware.detect_gpu_max_clock()
-            supported = bool(maximum and hardware.gpu_clock_limit_supported(gpu.get("clock_limit")))
+    # Reading state must never write GPU clocks. Support that has not been
+    # probed yet is shown; set_gpu_clock_limit probes it when the user applies.
+    if (detected.get("nvidia") and not hardware.dgpu_is_suspended()
+            and hardware.have_cmd("nvidia-smi") and not hardware.nvidia_access_error()):
+        maximum = hardware.detect_gpu_max_clock()
+        supported = bool(maximum and maximum > hardware.CLOCK_LIMIT_MIN + 15
+                         and hardware.gpu_clock_limit_support_cached() is not False)
     limits["gpu_clock_range_mhz"] = [hardware.CLOCK_LIMIT_MIN, maximum] if supported else None
     return {
         "protocol_version": 2,
@@ -95,24 +90,29 @@ def set_cpu_value(key, value):
             raise ValueError(f"CPU clock must be 0 or between {min_mhz} and {max_mhz} MHz")
         stored_value = value * 1000
 
-    def mutate(cfg):
-        profile_name = cfg.get("current_profile")
-        profiles = cfg.get("profiles") or {}
-        if profile_name not in profiles:
-            raise ValueError("there is no active profile")
-        cpu = profiles[profile_name].setdefault("cpu", {})
-        cpu[key] = stored_value
-
     with profile_requests.hardware_apply_lock():
-        updated = config.update_config(mutate)
-        current = updated["profiles"][updated["current_profile"]].get("cpu") or {}
-        _apply_cpu_profile(current, {
+        cfg = config.load_config()
+        name = cfg.get("current_profile")
+        if name not in (cfg.get("profiles") or {}):
+            raise ValueError("there is no active profile")
+        wanted = dict(cfg["profiles"][name].get("cpu") or {})
+        wanted[key] = stored_value
+        # The crash-loop breaker overrides only what is sent, never what is saved.
+        if cfg.get("safety_tripped"):
+            wanted = config.stock_cpu_values(wanted)
+        _apply_cpu_profile(wanted, {
             "ryzenadj": bool(caps.get("ryzenadj")),
             "cpu_boost": bool(caps.get("cpu_boost")),
             "cpu_epp": caps.get("cpu_epp"),
             "cpu_clock": bool(caps.get("cpu_clock")),
             "cpu_power_limits": caps.get("cpu_power_limits"),
         })
+
+        def mutate(current):
+            if current.get("current_profile") != name or name not in (current.get("profiles") or {}):
+                raise RuntimeError("Active profile changed while applying CPU setting")
+            current["profiles"][name].setdefault("cpu", {})[key] = stored_value
+        config.update_config(mutate)
     # Read the current profile again before the GPU capability probe: a
     # profile switch could occur after the CPU hardware lock was released.
     return {"ok": True, "state": get_state(caps=caps)}

@@ -140,6 +140,9 @@ def command(action):
     return [sys.executable, '-m', 'rogcontrol', *args] if args else None
 
 
+INPUT_RULE = '/etc/udev/rules.d/70-rogcontrol-input.rules'
+
+
 def support_status():
     try:
         import evdev  # noqa: F401
@@ -150,6 +153,10 @@ def support_status():
     fn = any(d[2] for d in readable) and os.access('/dev/uinput', os.W_OK)
     if not devices:
         return False, False, 'No supported ASUS hotkey device detected.'
+    if not fn and not os.path.exists(INPUT_RULE):
+        # Not granted yet: enabling installs it, so the switches must work.
+        return (True, any(d[2] for d in devices),
+                'Input access is granted when you enable key bindings or Fn Lock.')
     if not readable:
         return False, False, 'Input access unavailable. Run the updated installer, then log in again.'
     message = 'ASUS input access available. Changes take effect within two seconds.'

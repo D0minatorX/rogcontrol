@@ -55,8 +55,10 @@ find_rogauracore() {
 run_rogauracore() {
     local out rc attempt
     for attempt in 1 2; do
-        out=$("$@" 2>&1)
-        rc=$?
+        # "|| rc=$?" keeps set -e from exiting before the retry and the
+        # error output below.
+        rc=0
+        out=$("$@" 2>&1) || rc=$?
         if [ "$rc" -eq 0 ]; then
             printf '%s\n' "$out"
             return 0
@@ -81,7 +83,7 @@ find_hwmon_by_name() {
 }
 
 usage() {
-    echo "Usage: rogcontrol-helper <cpu|cpucoreset|cpuboost|cpuepp|cpuclock|cpuminclock|cpuppt|cpufwlimits|cpupolicy|gpu|nvboost|nvtemp|nvvoltage|gpuclocklimit|fan|kbd|kbdpower|kbdrgb|kbdrgb_brightness|charge|bootsound|panelod|psr|asusd_status|asusd_disable|asusd_enable|graphics_restore|cardwired_enable|cardwired_disable|supergfxd_enable|supergfxd_disable> ..." >&2
+    echo "Usage: rogcontrol-helper <cpu|cpucoreset|cpuboost|cpuepp|cpuclock|cpuminclock|cpuppt|cpufwlimits|cpupolicy|gpu|nvboost|nvtemp|nvvoltage|gpuclocklimit|fan|kbd|kbdpower|kbdrgb|kbdrgb_brightness|charge|bootsound|panelod|inputaccess|psr|asusd_status|asusd_disable|asusd_enable|graphics_restore|cardwired_enable|cardwired_disable|supergfxd_enable|supergfxd_disable> ..." >&2
     exit 1
 }
 
@@ -931,9 +933,9 @@ case "$1" in
         [ -f "$NVAPI_BRIDGE" ] || {
             echo "NVIDIA Voltage Boost bridge is not installed" >&2; exit 1; }
         if [ "$ACTION" = set ]; then
-            exec /usr/bin/python3 "$NVAPI_BRIDGE" set "$VAL" --pci-bus "$PCI_BUS"
+            exec /usr/bin/python3 -I "$NVAPI_BRIDGE" set "$VAL" --pci-bus "$PCI_BUS"
         fi
-        exec /usr/bin/python3 "$NVAPI_BRIDGE" read --pci-bus "$PCI_BUS"
+        exec /usr/bin/python3 -I "$NVAPI_BRIDGE" read --pci-bus "$PCI_BUS"
         ;;
 
     gpuclocklimit)
@@ -1273,6 +1275,41 @@ case "$1" in
         exec /usr/bin/python3 -I /usr/local/lib/rogcontrol/nvidia_boot.py "$@"
         ;;
 
+    inputaccess)
+        # Keyboard input access for key bindings and Fn Lock, opt-in only.
+        # The rule text lives here, not in a user-writable file, and mirrors
+        # 70-rogcontrol-input.rules (a test keeps the two identical).
+        shift
+        { [ "$#" -eq 1 ] && { [ "$1" = "0" ] || [ "$1" = "1" ]; }; } || {
+            echo "inputaccess takes 0 (remove) or 1 (install)" >&2; exit 1; }
+        INPUT_RULE=/etc/udev/rules.d/70-rogcontrol-input.rules
+        UINPUT_CONF=/etc/modules-load.d/rogcontrol-uinput.conf
+        if [ "$1" = "1" ]; then
+            mkdir -p "${INPUT_RULE%/*}" "${UINPUT_CONF%/*}"
+            TMP=$(mktemp "${INPUT_RULE}.XXXXXX")
+            trap 'rm -f "$TMP"' EXIT
+            cat > "$TMP" <<'INPUTRULES'
+# Only the supported ASUS laptop keyboard and ASUS WMI hotkeys.
+# uaccess grants access to the active local session, before 73-seat-late.rules.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Asus WMI hotkeys", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="0b05", ATTRS{id/product}=="19b6", TAG+="uaccess"
+# Fn Lock needs a virtual keyboard. Never make input nodes world-writable.
+SUBSYSTEM=="misc", KERNEL=="uinput", OPTIONS+="static_node=uinput", TAG+="uaccess"
+INPUTRULES
+            chmod 644 "$TMP"
+            mv -f "$TMP" "$INPUT_RULE"
+            echo uinput > "$UINPUT_CONF"
+            modprobe uinput || echo "could not load uinput; Fn Lock will stay unavailable" >&2
+        else
+            [ -e "$INPUT_RULE" ] || [ -e "$UINPUT_CONF" ] || { echo "input access not installed"; exit 0; }
+            rm -f "$INPUT_RULE" "$UINPUT_CONF"
+        fi
+        udevadm control --reload-rules
+        udevadm trigger --action=change --subsystem-match=input
+        udevadm trigger --action=change --sysname-match=uinput
+        echo "input access updated"
+        ;;
+
     psr)
         # AMD panel self-refresh, turned off by a kernel boot parameter.
         #
@@ -1298,6 +1335,8 @@ case "$1" in
         [ -f "$LIMINE_DEFAULT" ] || {
             echo "no $LIMINE_DEFAULT on this machine, so the bootloader is not Limine" >&2
             exit 1; }
+        # Edit a symlink's target, so the rename below cannot replace the link.
+        LIMINE_DEFAULT=$(readlink -f "$LIMINE_DEFAULT")
         command -v limine-update >/dev/null 2>&1 || {
             echo "limine-update is not installed" >&2; exit 1; }
         command -v limine-enroll-config >/dev/null 2>&1 || {
@@ -1379,9 +1418,35 @@ case "$1" in
                 exit 1; }
         fi
 
-        cat "$TMP" > "$LIMINE_DEFAULT" || {
+        # Renamed over the original (same directory, so same filesystem):
+        # the file is either the old one or the new one, never half of each.
+        { chmod --reference="$LIMINE_DEFAULT" "$TMP" \
+          && chown --reference="$LIMINE_DEFAULT" "$TMP" \
+          && mv -f "$TMP" "$LIMINE_DEFAULT"; } || {
             echo "could not write $LIMINE_DEFAULT; nothing was changed" >&2
             exit 1; }
+
+        # Puts the backup back and regenerates from it. Every step is allowed
+        # to fail without stopping the next: enrolment in particular must be
+        # attempted whatever happened before it.
+        psr_rollback() {
+            local failed="" rtmp
+            if rtmp=$(mktemp "${LIMINE_DEFAULT}.rogcontrol.XXXXXX"); then
+                { cp -p "$BACKUP" "$rtmp" && mv -f "$rtmp" "$LIMINE_DEFAULT"; } || {
+                    failed="$failed restore"; rm -f "$rtmp" || true; }
+            else
+                failed="$failed restore"
+            fi
+            limine-update >/dev/null 2>&1 || failed="$failed limine-update"
+            limine-enroll-config >/dev/null 2>&1 || failed="$failed limine-enroll-config"
+            if [ -z "$failed" ]; then
+                echo "$1 failed, so $LIMINE_DEFAULT was put back: $2" >&2
+            else
+                echo "$1 failed: $2" >&2
+                echo "ROLLBACK ALSO FAILED (${failed# }). Do not reboot yet: restore $BACKUP to $LIMINE_DEFAULT, then run limine-update and limine-enroll-config" >&2
+            fi
+            exit 1
+        }
 
         # Regenerate the boot entries, then re-enroll the checksum Limine
         # verifies them against. The order matters and so does the second
@@ -1389,20 +1454,8 @@ case "$1" in
         # Limine panic at boot on a limine.conf whose hash no longer matches
         # the one embedded in the binary. Leaving the config regenerated but
         # un-enrolled is the one outcome here that costs a boot.
-        if ! OUT=$(limine-update 2>&1); then
-            cat "$BACKUP" > "$LIMINE_DEFAULT"
-            limine-update >/dev/null 2>&1
-            limine-enroll-config >/dev/null 2>&1
-            echo "limine-update failed, so $LIMINE_DEFAULT was put back: $OUT" >&2
-            exit 1
-        fi
-        if ! OUT=$(limine-enroll-config 2>&1); then
-            cat "$BACKUP" > "$LIMINE_DEFAULT"
-            limine-update >/dev/null 2>&1
-            limine-enroll-config >/dev/null 2>&1
-            echo "limine-enroll-config failed, so $LIMINE_DEFAULT was put back: $OUT" >&2
-            exit 1
-        fi
+        OUT=$(limine-update 2>&1) || psr_rollback limine-update "$OUT"
+        OUT=$(limine-enroll-config 2>&1) || psr_rollback limine-enroll-config "$OUT"
         echo "$WANT at the next boot"
         ;;
 

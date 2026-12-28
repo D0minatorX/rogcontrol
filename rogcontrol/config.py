@@ -465,9 +465,24 @@ def save_deferred(cfg, captured_name, section, values, what,
     status, profile = deferred_save_target(cfg, captured_name)
     if status != SAVE_OK:
         return deferred_save_refusal(status, captured_name, what, where)
-    if values:
-        profile.setdefault(section, {}).update(values)
-        save_config(cfg, path)
+    if not values:
+        return None
+
+    refused = []
+
+    def merge(latest):
+        status, target = deferred_save_target(latest, captured_name)
+        if status != SAVE_OK:
+            refused.append(status)
+            return
+        target.setdefault(section, {}).update(values)
+
+    latest = update_config(merge, path=path)
+    # Callers go on using ``cfg``; leave it matching what is on disk.
+    cfg.clear()
+    cfg.update(latest)
+    if refused:
+        return deferred_save_refusal(refused[0], captured_name, what, where)
     return None
 
 
@@ -587,7 +602,33 @@ def load_config(path=None, gpu_min_w=1, gpu_max_w=140):
     return migrate_config({}, gpu_min_w=gpu_min_w, gpu_max_w=gpu_max_w)
 
 
-def update_config(mutate, path=None):
+@contextmanager
+def config_lock(path=None, timeout=None):
+    """Serialise read-modify-write of the config across processes.
+
+    Always the LAST lock taken, never held across a hardware write, and not
+    re-entrant: a second flock on a new descriptor blocks against the first.
+    With ``timeout`` (the signal handler, which may have interrupted the very
+    frame holding the lock) it gives up waiting and proceeds unlocked."""
+    path = CONFIG_PATH if path is None else path
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(str(path) + ".lock", "a") as lock:
+        if timeout is None:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        else:
+            deadline = time.monotonic() + timeout
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        break
+                    time.sleep(0.05)
+        yield
+
+
+def update_config(mutate, path=None, timeout=None):
     """Read the config, apply ``mutate`` to it, write it back.
 
     For everything that changes ONE setting: the hotkey scripts, the tray,
@@ -603,10 +644,13 @@ def update_config(mutate, path=None):
     before saving for exactly this reason; this is that, in one place.
 
     ``mutate`` is called with the config dict and edits it in place; its
-    return value is ignored. Returns the config that was written."""
-    cfg = load_config(path=path)
-    mutate(cfg)
-    save_config(cfg, path=path)
+    return value is ignored. It runs under config_lock, so it must not touch
+    hardware or call update_config. If it raises, nothing is written.
+    Returns the config that was written."""
+    with config_lock(path, timeout):
+        cfg = load_config(path=path)
+        mutate(cfg)
+        save_config(cfg, path=path)
     return cfg
 
 
@@ -636,6 +680,16 @@ def write_json_atomic(path, data, indent=None, fsync=True, keep_mode=False):
             except OSError:
                 pass
         os.replace(tmp, path)
+        if fsync:
+            # The rename itself is only durable once the directory is synced.
+            try:
+                dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(dir_fd)
+                finally:
+                    os.close(dir_fd)
+            except OSError:
+                pass
     except BaseException:
         # Never leave a half-written .tmp sitting next to the real file.
         try:
@@ -681,10 +735,12 @@ def save_config(cfg, path=None):
 # freeze happened -- nothing survives that to report it -- so it infers one
 # from its absence: a boot counts as a crash unless something recorded that
 # THIS one ended cleanly, either by running long enough to prove itself
-# (mark_boot_survived, from a detached watchdog the login apply starts) or by
+# (mark_boot_survived, from a timer in the long-lived enforcer) or by
 # shutting down on its own rather than freezing (mark_clean_shutdown, from
 # the enforcer's SIGTERM handler). Two such unproven boots in a row and the
-# undervolt is forced to stock until the user acknowledges it.
+# undervolt is forced to stock until the user acknowledges it. A boot is
+# counted once, by whichever of the login apply or the enforcer gets there
+# first; a freeze from any cause is indistinguishable here.
 
 # How many boots in a row with no proof of survival before the undervolt is
 # forced to stock. Not 1: a single reboot for an unrelated reason (a BIOS
@@ -697,40 +753,72 @@ BOOT_FAIL_THRESHOLD = 2
 BOOT_SURVIVAL_SECONDS = 20 * 60
 
 
+BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
+
+
+def current_boot_id():
+    """This boot's kernel id, or "" when it cannot be read."""
+    try:
+        with open(BOOT_ID_PATH) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def record_boot_attempt(cfg):
-    """Update the crash-loop counters for one login apply. Mutates ``cfg``.
+    """Update the crash-loop counters before applying the undervolt. Mutates
+    ``cfg``.
 
     Must be called -- and the result saved to disk -- BEFORE the undervolt
     is written to the chip, so that if this boot freezes right there, the
     incremented count has already survived to be read on the next one.
 
+    Safe to call repeatedly: a boot is counted once. Every call re-arms
+    ``clean_shutdown`` (a service restart set it) unless this boot has
+    already proven itself.
+
     Returns True when the undervolt should be forced to stock this boot
     rather than the profile's own value."""
-    if cfg.get("clean_shutdown", True):
-        cfg["boot_fail_count"] = 0
-    else:
-        cfg["boot_fail_count"] = cfg.get("boot_fail_count", 0) + 1
-    # Unproven until this boot's own watchdog or shutdown hook says
-    # otherwise -- so a second freeze before either fires still counts.
-    cfg["clean_shutdown"] = False
-    if cfg["boot_fail_count"] >= BOOT_FAIL_THRESHOLD:
-        cfg["safety_tripped"] = True
+    boot = current_boot_id()
+    if not boot or cfg.get("boot_id") != boot:
+        if cfg.get("clean_shutdown", True):
+            cfg["boot_fail_count"] = 0
+        else:
+            cfg["boot_fail_count"] = cfg.get("boot_fail_count", 0) + 1
+        cfg["boot_id"] = boot
+        cfg["boot_started"] = time.monotonic()
+        if cfg["boot_fail_count"] >= BOOT_FAIL_THRESHOLD:
+            cfg["safety_tripped"] = True
+    if not boot or cfg.get("boot_proven_id") != boot:
+        cfg["clean_shutdown"] = False
     return cfg.get("safety_tripped", False)
+
+
+def boot_survival_delay(cfg):
+    """Seconds until this boot counts as proven, measured from its first
+    recorded attempt. None when there is nothing left to prove."""
+    boot = current_boot_id()
+    if cfg.get("boot_id") != boot or (boot and cfg.get("boot_proven_id") == boot):
+        return None
+    started = cfg.get("boot_started", time.monotonic())
+    return max(0.0, started + BOOT_SURVIVAL_SECONDS - time.monotonic())
 
 
 def mark_boot_survived(path=None):
     """This boot ran BOOT_SURVIVAL_SECONDS without freezing -- proof the
-    current undervolt is safe. Called by the login apply's detached
-    watchdog, never inline: nothing that runs inside the login apply itself
-    lives long enough to call this."""
-    update_config(lambda cfg: cfg.update(boot_fail_count=0), path=path)
+    current undervolt is safe. Called by the enforcer's timer."""
+    update_config(lambda cfg: cfg.update(boot_fail_count=0,
+                                         clean_shutdown=True,
+                                         boot_proven_id=current_boot_id()),
+                  path=path)
 
 
-def mark_clean_shutdown(path=None):
+def mark_clean_shutdown(path=None, timeout=None):
     """This session ended on its own rather than by freezing. Called from
     the enforcer's SIGTERM handler, so a deliberate reboot or logout before
-    the survival watchdog fires is not counted as a crash."""
-    update_config(lambda cfg: cfg.update(clean_shutdown=True), path=path)
+    the survival timer fires is not counted as a crash."""
+    update_config(lambda cfg: cfg.update(clean_shutdown=True), path=path,
+                  timeout=timeout)
 
 
 def clear_safety_trip(cfg):

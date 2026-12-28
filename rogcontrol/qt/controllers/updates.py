@@ -82,7 +82,8 @@ class UpdatesController(QObject):
             from ... import updater, decky_release
             if kind == 'app':
                 stage = updater.download_and_stage_update(release['download_url'],
-                    progress=lambda received, total: self.progress.emit(kind, generation, received, total), cancelled=cancelled)
+                    progress=lambda received, total: self.progress.emit(kind, generation, received, total), cancelled=cancelled,
+                    sha256=release.get('sha256'), sha256_url=release.get('sha256_url'))
             else:
                 stage = decky_release.download_and_stage(release['download_url'], release['sha256_url'], release['version'])
             if cancelled.is_set():

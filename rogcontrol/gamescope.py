@@ -76,6 +76,16 @@ def complete_transition(state_path=None):
         config.save_config(state, path=state_path)
 
 
+def _select_profile(name, config_path):
+    """Change only current_profile, so concurrent edits survive."""
+    with config.config_lock(config_path):
+        with open(config_path) as stream:
+            latest = json.load(stream)
+        if name in (latest.get("profiles") or {}):
+            latest["current_profile"] = name
+            config.save_config(latest, path=config_path)
+
+
 def reconcile(active, config_path=None, state_path=None):
     """Return the profile needing full application, or None.
 
@@ -108,10 +118,8 @@ def reconcile(active, config_path=None, state_path=None):
             return None  # Preserve manual choices made within this session.
         state.update(target=target, applied=False, restoring=False)
         config.save_config(state, path=state_path)
-        changed = cfg.get("current_profile") != target
-        if changed:
-            cfg["current_profile"] = target
-            config.save_config(cfg, path=config_path)
+        if cfg.get("current_profile") != target:
+            _select_profile(target, config_path)
         # Even when the config already names the target, a pending journal
         # means an interrupted hardware apply must be retried in full.
         return target
@@ -123,8 +131,7 @@ def reconcile(active, config_path=None, state_path=None):
         state.update(restoring=True, applied=False)
         config.save_config(state, path=state_path)
         if cfg.get("current_profile") != previous:
-            cfg["current_profile"] = previous
-            config.save_config(cfg, path=config_path)
+            _select_profile(previous, config_path)
         return previous
     # A deleted original cannot be restored. Keep the current valid profile.
     os.unlink(state_path)

@@ -40,7 +40,7 @@ to the BIOS update that caused it.
 """
 
 import os
-import subprocess
+import signal
 import sys
 import time
 import traceback
@@ -335,38 +335,17 @@ def apply_once(config, profile_only=False, force_stock_undervolt=False):
         run_helper("panelod", 1 if config["panel_od"] else 0)
 
 
-def _spawn_survival_watchdog():
-    """Start a detached process that marks this boot as proven safe once it
-    has run for config.BOOT_SURVIVAL_SECONDS without freezing.
-
-    Detached, not a thread: this script's own retries finish in well under
-    a minute, long before that mark is reached, and a thread dies with its
-    process. start_new_session=True keeps it running after this process
-    exits and out of the login apply's own process group, so nothing about
-    login waits on it or can kill it by accident."""
+def _on_terminate(_signum, _frame):
+    """A stop during the login apply's retries is not a frozen boot."""
     try:
-        subprocess.Popen(
-            [sys.executable, os.path.abspath(__file__),
-             "--survival-watchdog"],
-            start_new_session=True, stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError as e:
-        hardware.log(f"could not start the boot-survival watchdog: {e}",
-                     "ERROR", source="apply", dedupe_key="watchdogspawn")
+        config_mod.mark_clean_shutdown(timeout=2)
+    except OSError:
+        pass
+    raise SystemExit(0)
 
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if "--survival-watchdog" in argv:
-        # Not part of a login apply -- see _spawn_survival_watchdog. Sleeps
-        # past the point a crash-loop's next freeze would usually already
-        # have happened, then clears the streak that record_boot_attempt
-        # keeps. If this process itself gets killed by a freeze, it simply
-        # never reaches the write, which is exactly the "unproven" state
-        # the counter is meant to stay in.
-        time.sleep(config_mod.BOOT_SURVIVAL_SECONDS)
-        config_mod.mark_boot_survived()
-        return
     profile_only = "--profile-only" in argv
     if not os.path.exists(CONFIG_PATH):
         return
@@ -377,6 +356,7 @@ def main(argv=None):
     # undervolt that is actually the problem.
     force_stock_undervolt = False
     if not profile_only:
+        signal.signal(signal.SIGTERM, _on_terminate)
         # After shutdown in Gamescope, current_profile still names its
         # temporary profile. The enforcer starts AFTER this service's slow
         # hardware retries, so restore before the first login apply. Leave
@@ -388,12 +368,13 @@ def main(argv=None):
             except (OSError, ValueError) as error:
                 hardware.log(f"Gamescope login restore deferred: {error}",
                              "WARN", source="apply")
-        cfg = config_mod.load_config()
-        force_stock_undervolt = config_mod.record_boot_attempt(cfg)
         # Written now, before the risky write below, not after this
-        # function returns -- see record_boot_attempt's docstring.
-        config_mod.save_config(cfg)
-        _spawn_survival_watchdog()
+        # function returns -- see record_boot_attempt's docstring. The
+        # enforcer times the survival proof.
+        tripped = []
+        config_mod.update_config(lambda cfg: tripped.append(
+            config_mod.record_boot_attempt(cfg)))
+        force_stock_undervolt = tripped[0]
     # The retries are for login, and only for login. At login nvidia and
     # asus-wmi may not have finished coming up, so the whole apply is run
     # three times ten seconds apart and the last one wins.

@@ -144,10 +144,57 @@ rm -f "$HOME/.local/share/icons/hicolor/256x256/apps/rogcontrol-Performance.png"
 gtk-update-icon-cache -f "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 say "Launchers, autostart and icon removed"
 
+# Both offers need the helper and its modules, so they come before removal.
+NVIDIA_CONF=/etc/modprobe.d/rogcontrol-nvidia-power.conf
+if [ -e "$NVIDIA_CONF" ]; then
+    step "NVIDIA display-power setting"
+    read -rp "Remove $NVIDIA_CONF and rebuild the boot images? [y/N] " a || a=""
+    if [[ "${a:-N}" =~ ^[Yy] ]]; then
+        # Same builder selection and rollback as the app's own toggle: a failed
+        # rebuild puts the file back and rebuilds again.
+        sudo /usr/bin/python3 -I -c '
+import sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+sys.path.insert(0, "/usr/local/lib/rogcontrol")
+import subprocess
+import nvidia_boot as boot
+errors = (OSError, RuntimeError, subprocess.TimeoutExpired)
+conf = Path(sys.argv[1])
+commands = boot.boot_commands()
+text, mode = conf.read_text(), conf.stat().st_mode & 0o777
+conf.unlink()
+try:
+    boot._rebuild(commands)
+except errors as error:
+    try:
+        boot._atomic_write(conf, text, mode)
+        boot._rebuild(commands)
+    except errors as recovery:
+        sys.exit(f"{error}\nRECOVERY FAILED: {recovery}\nDo not reboot until the boot images are repaired.")
+    sys.exit(f"{error}\nThe setting was restored and the boot images rebuilt.")
+' "$NVIDIA_CONF" \
+            && say "Removed and boot images rebuilt; takes effect after a reboot" \
+            || warn "The NVIDIA setting was not removed; read the message above before rebooting"
+    fi
+fi
+if grep -qF 'amdgpu.dcdebugmask=0x610' /etc/default/limine 2>/dev/null \
+   && [ -x /usr/local/bin/rogcontrol-helper ]; then
+    step "Panel self-refresh boot setting"
+    read -rp "Re-enable panel self-refresh (remove amdgpu.dcdebugmask=0x610)? [y/N] " a || a=""
+    if [[ "${a:-N}" =~ ^[Yy] ]]; then
+        sudo /usr/local/bin/rogcontrol-helper psr 1 \
+            || warn "Could not restore the boot setting; see the message above"
+    fi
+fi
+
 step "Removing the privileged helper"
 sudo rm -f /usr/local/lib/rogcontrol/nvidia_clocks.py
 sudo rm -f /usr/local/lib/rogcontrol/aura_power.py
 sudo rm -f /usr/local/lib/rogcontrol/nvidia_boot.py
+sudo rm -f /usr/local/lib/rogcontrol/nvidia_api.py
+sudo rm -rf /usr/local/lib/rogcontrol/__pycache__
+sudo rmdir /usr/local/lib/rogcontrol 2>/dev/null || true
 sudo rm -f /etc/udev/rules.d/70-rogcontrol-input.rules /etc/modules-load.d/rogcontrol-uinput.conf
 sudo udevadm control --reload-rules
 sudo udevadm trigger --action=change --subsystem-match=input

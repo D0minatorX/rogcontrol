@@ -15,7 +15,10 @@ from . import config, hardware
 def directory():
     base = os.environ.get('XDG_RUNTIME_DIR')
     if not base:
-        base = str(Path.home() / '.local/state')
+        # A backend started outside the login session (Decky) has no
+        # XDG_RUNTIME_DIR but must share the desktop's lock.
+        runtime = Path(f'/run/user/{os.getuid()}')
+        base = str(runtime) if runtime.is_dir() else str(Path.home() / '.local/state')
     path = Path(base) / 'rogcontrol-profile-requests'
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     return path

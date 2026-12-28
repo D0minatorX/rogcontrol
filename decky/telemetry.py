@@ -6,8 +6,46 @@ Decky's CLI subprocesses do not share counter history between polls.
 """
 import json
 import math
+import os
 import sys
 import time
+
+# Each poll is a new process, so the last nvidia-smi answer is kept in a file.
+# Querying every second can keep the dGPU from suspending.
+GPU_QUERY_INTERVAL_S = 10
+
+
+def gpu_cache_path():
+    runtime = os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'
+    return os.path.join(runtime, 'rogcontrol-decky-gpu.json')
+
+
+def read_gpu(hardware, suspended):
+    path = gpu_cache_path()
+    if suspended:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return (None,) * 4
+    try:
+        with open(path) as source:
+            cached = json.load(source)
+        values = cached['values']
+        if 0 <= time.monotonic() - cached['at'] < GPU_QUERY_INTERVAL_S and len(values) == 4:
+            return values
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    values = [number(value) for value in hardware.read_nvidia_query(
+        ('temperature.gpu', 'power.draw', 'clocks.gr', 'utilization.gpu'), timeout=3)]
+    try:
+        temporary = f'{path}.{os.getpid()}.tmp'
+        with open(temporary, 'w') as target:
+            json.dump({'at': time.monotonic(), 'values': values}, target)
+        os.replace(temporary, path)
+    except OSError:
+        pass
+    return values
 
 
 def cpu_times():
@@ -43,8 +81,7 @@ def collect(hardware, cfg):
     before = cpu_times()
     hardware.read_cpu_power_w()  # Seed RAPL history in this short-lived process.
     suspended = hardware.dgpu_is_suspended()
-    gpu = (None,) * 4 if suspended else hardware.read_nvidia_query(
-        ('temperature.gpu', 'power.draw', 'clocks.gr', 'utilization.gpu'), timeout=3)
+    gpu = read_gpu(hardware, suspended)
     # At least 100 ms of counter history, without adding delay to slow GPU reads.
     time.sleep(max(0, 0.1 - (time.monotonic() - started)))
     usage = cpu_usage(before, cpu_times())

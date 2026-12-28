@@ -1,6 +1,6 @@
 # Maintainer: D0minatorX <fdeeb1912@gmail.com>
 pkgname=rogcontrol
-pkgver=1.0.3.8
+pkgver=1.0.3.9
 pkgrel=1
 pkgdesc="CPU/GPU power, undervolt, fans, keyboard, charge limit, and GPU mode control for ASUS ROG laptops (G614PR)"
 arch=('x86_64')
@@ -71,6 +71,11 @@ EOF
   # sets up the scoped sudoers rule.
   install -d "usr/share/${pkgname}"
   install -m 755 "${app}/rogcontrol-helper" "usr/share/${pkgname}/rogcontrol-helper"
+  install -d "usr/share/${pkgname}/lib"
+  local mod
+  for mod in nvidia_api nvidia_clocks aura_power nvidia_boot; do
+    install -m 644 "${app}/${mod}.py" "usr/share/${pkgname}/lib/${mod}.py"
+  done
 
   # -- desktop files, icons -------------------------------------------------
   install -d "usr/share/applications"
@@ -88,7 +93,7 @@ EOF
 
   # -- systemd user units (rewritten to /usr/bin, not %h/.local/bin) -------
   install -d "usr/lib/systemd/user"
-  for svc in rogcontrol-apply rogcontrol-enforcer rogcontrol-tray; do
+  for svc in rogcontrol-apply rogcontrol-enforcer rogcontrol-tray rogcontrol-session; do
     sed -e "s|%h/.local/bin/${svc}.py|/usr/bin/${svc}|" \
         -e "s|%h/.local/bin/${svc}|/usr/bin/${svc}|" \
         "${app}/${svc}.service" > "usr/lib/systemd/user/${svc}.service"

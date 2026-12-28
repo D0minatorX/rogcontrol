@@ -109,9 +109,8 @@ def set_enabled(enabled):
     configure_services(bool(enabled))
     try:
         # Reload after systemctl so unrelated edits during the operation survive.
-        settings = config.load_config()
-        settings["start_on_boot"] = bool(enabled)
-        config.save_config(settings)
+        config.update_config(
+            lambda settings: settings.update(start_on_boot=bool(enabled)))
     except (OSError, ValueError):
         _restore_services(previous)
         raise

@@ -5,7 +5,7 @@ ColumnLayout {
     id: root
     property var colors
     spacing: 14
-    Text { visible: appController.safetyTripped; text: 'Curve Optimizer is held at stock after repeated boot failures. Review the undervolt before enabling it again.'; color: root.colors.accent; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+    Text { visible: appController.safetyTripped; text: 'Curve Optimizer is held at stock as a precaution after repeated unclean shutdowns. The cause may be unrelated to the undervolt. Review the undervolt before enabling it again.'; color: root.colors.accent; wrapMode: Text.WordWrap; Layout.fillWidth: true }
     RogButton { visible: appController.safetyTripped; colors: root.colors; text: 'Recover undervolt control'; enabled: !appController.busy; onClicked: cpuController.recoverSafety() }
     GridLayout {
         Layout.fillWidth: true; columns: root.width >= 760 ? 2 : 1; columnSpacing: 14; rowSpacing: 14

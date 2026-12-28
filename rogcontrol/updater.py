@@ -1,5 +1,6 @@
 """Release checks, download staging, and installer launching (no Qt)."""
 
+import hashlib
 import json
 import os
 import shlex
@@ -11,7 +12,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
-from . import APP_VERSION
+from . import APP_VERSION, decky_release
 
 # --- checking for and applying an update -------------------------------------
 #
@@ -74,18 +75,44 @@ def check_for_update(timeout=10):
     if not latest or latest <= _version_tuple(APP_VERSION):
         return {"available": False, "version": None, "download_url": None,
                 "error": None}
-    download_url = None
-    for asset in data.get("assets") or []:
+    download_url = sha256 = sha256_url = None
+    assets = data.get("assets") or []
+    for asset in assets:
         name = asset.get("name") or ""
         if name.startswith(UPDATE_ASSET_PREFIX) and name.endswith(".zip"):
             download_url = asset.get("browser_download_url")
+            digest = str(asset.get("digest") or "")
+            if digest.startswith("sha256:"):
+                sha256 = digest[len("sha256:"):]
+            sha256_url = next(
+                (other.get("browser_download_url") for other in assets
+                 if other.get("name") == name + ".sha256"), None)
             break
     return {"available": True, "version": tag.lstrip("vV"),
-            "download_url": download_url, "error": None}
+            "download_url": download_url, "sha256": sha256,
+            "sha256_url": sha256_url, "error": None}
+
+
+def _expected_digests(sha256, sha256_url, timeout):
+    """Every checksum the release declares. Releases without one give none;
+    one that is declared but cannot be read refuses the update."""
+    expected = [sha256.lower()] if sha256 else []
+    if sha256_url:
+        if not sha256_url.startswith(
+                f"https://github.com/{GITHUB_REPO}/releases/download/"):
+            raise ValueError("Update checksum URL is outside the project releases")
+        request = urllib.request.Request(
+            sha256_url, headers={"User-Agent": UPDATE_USER_AGENT})
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            digest = decky_release.parse_checksum(response.read(4096))
+        if not digest:
+            raise ValueError("Update release checksum is malformed")
+        expected.append(digest)
+    return expected
 
 
 def download_and_stage_update(download_url, timeout=120, progress=None,
-                              cancelled=None):
+                              cancelled=None, sha256=None, sha256_url=None):
     """Download the release zip and extract it. Returns the path to the
     extracted copy's install.sh.
 
@@ -128,6 +155,15 @@ def download_and_stage_update(download_url, timeout=120, progress=None,
             if total and received != total:
                 raise ValueError("Incomplete update download; please retry")
         check_deadline()
+        expected = _expected_digests(sha256, sha256_url, min(timeout, 10))
+        if expected:
+            actual = hashlib.sha256()
+            with open(zip_path, "rb") as f:
+                for block in iter(lambda: f.read(1024 * 1024), b""):
+                    actual.update(block)
+            if any(actual.hexdigest() != digest for digest in expected):
+                raise ValueError("Update checksum does not match the download; "
+                                 "nothing was extracted")
         with zipfile.ZipFile(zip_path) as archive:
             if sum(info.file_size for info in archive.infolist()) > 512 * 1024 * 1024:
                 raise ValueError("Extracted update exceeds 512 MiB")

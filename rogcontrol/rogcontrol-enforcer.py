@@ -402,17 +402,12 @@ def _apply_full_profile(config, profile, force_fan_reapply, full):
                 _last_applied_fans = None
 
 
-def save_config(config, why):
-    """Write the config back out, atomically, and log a failure rather than
-    raising into the cycle.
-
-    Atomic because the app polls this file: an in-place write is visible
-    half-written, and what a reader would see is a truncated config with no
-    profiles in it. ``why`` names the caller, because more than one thing in
-    here now writes this file and "could not save" on its own says nothing
-    about which."""
+def save_config(mutate, why):
+    """Change our own keys in the config, and log a failure rather than
+    raising into the cycle. ``why`` names the caller, because "could not
+    save" on its own says nothing about which."""
     try:
-        config_mod.save_config(config, CONFIG_PATH)
+        config_mod.update_config(mutate, CONFIG_PATH)
     except OSError as e:
         log(f"could not save {why}: {e}", "ERROR", dedupe_key="save")
 
@@ -1029,7 +1024,11 @@ def _check_ac_auto_switch(config, service_name, trigger, suppress_switch=False):
     log(f"power source changed to {source} (via {trigger}) -- "
         f"switching profile to '{target}'", "INFO")
     config["current_profile"] = target
-    save_config(config, "auto-switched profile")
+    def switch(latest):
+        if target in (latest.get("profiles") or {}):
+            latest["current_profile"] = target
+
+    save_config(switch, "auto-switched profile")
 
     # Notify before the apply so helper latency cannot delay feedback.
     # Fan writes use the shared nominal 0.5s inter-channel gap; total apply
@@ -1630,13 +1629,44 @@ def _on_terminate(_signum, _frame):
     Re-raised as SystemExit rather than swallowed, so this still shuts the
     service down the way it would have with no handler installed."""
     _automation_stop.set()
-    for worker in _automation_threads:
-        worker.join(timeout=6)
+    # Recorded before the joins: systemd's stop timeout is 10s, and a slow
+    # worker must not get us killed before the marker is written.
     try:
-        config_mod.mark_clean_shutdown()
+        # Timed: this may have interrupted the frame holding the config lock.
+        config_mod.mark_clean_shutdown(timeout=2)
     except OSError:
         pass
+    for worker in _automation_threads:
+        worker.join(timeout=1)
     raise SystemExit(0)
+
+
+def record_boot_start():
+    """Count this boot (once) and re-arm the crash-loop breaker, before
+    anything here writes the undervolt."""
+    if not os.path.exists(CONFIG_PATH):
+        return
+    try:
+        config_mod.update_config(config_mod.record_boot_attempt, CONFIG_PATH)
+    except OSError as e:
+        log(f"could not record the boot attempt: {e}", "ERROR",
+            dedupe_key="bootrecord")
+
+
+def boot_survival_thread(stop):
+    """Mark this boot proven BOOT_SURVIVAL_SECONDS after its first attempt.
+
+    Lives here because this process does: a child of the oneshot login apply
+    is killed with that unit's cgroup."""
+    try:
+        with open(CONFIG_PATH) as stream:
+            delay = config_mod.boot_survival_delay(json.load(stream))
+        if delay is None or stop.wait(delay):
+            return
+        config_mod.mark_boot_survived(CONFIG_PATH)
+    except (OSError, ValueError) as error:
+        log(f"could not record boot survival: {error}", "WARN",
+            dedupe_key="bootsurvival")
 
 
 def reconcile_app_profiles(stop):
@@ -1809,8 +1839,9 @@ def apply_app_changes(config, effective, pending):
 
 def main():
     signal.signal(signal.SIGTERM, _on_terminate)
+    record_boot_start()
     for target in (daily_automation.run, keyboard_idle.run, hotkeys.run,
-                   reconcile_app_profiles):
+                   reconcile_app_profiles, boot_survival_thread):
         worker = threading.Thread(target=target, args=(_automation_stop,),
                                   daemon=True)
         _automation_threads.append(worker)

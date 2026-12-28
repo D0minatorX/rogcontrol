@@ -115,7 +115,6 @@ class GamescopeTests(unittest.TestCase):
                         patch.object(self.gamescope, "STATE_PATH", str(self.state_path)), \
                         patch.object(self.gamescope, "session_active", return_value=active), \
                         patch.object(config, "record_boot_attempt", return_value=False), \
-                        patch.object(login, "_spawn_survival_watchdog"), \
                         patch.object(login, "RETRIES", 1), \
                         patch.object(login, "apply_once", side_effect=lambda cfg, **kw:
                                      applied.append(cfg["current_profile"])):

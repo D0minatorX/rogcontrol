@@ -74,7 +74,7 @@ class InstallerSafetyTests(unittest.TestCase):
 if __name__ == '__main__': unittest.main()
 
 class DeckyBridgeTests(unittest.TestCase):
-    def test_root_loader_preserves_privilege_only_for_update(self):
+    def test_root_loader_always_drops_to_user(self):
         import sys
         with tempfile.TemporaryDirectory() as tmp:
             home=Path(tmp); (home/'.local/bin').mkdir(parents=True); (home/'.local/bin/rogcontrol').write_text('')
@@ -86,7 +86,7 @@ class DeckyBridgeTests(unittest.TestCase):
             completed=types.SimpleNamespace(stdout='{"ok":true}', stderr='', returncode=0)
             with mock.patch.object(module.os,'geteuid',return_value=0), mock.patch.object(module.pwd,'getpwuid',return_value=account), mock.patch.object(module.shutil,'which',return_value='/usr/bin/runuser'), mock.patch.object(module.subprocess,'run',return_value=completed) as run:
                 plugin=module.Plugin(); plugin._command(['state'],30); normal=run.call_args.args[0]
-                plugin._command(['update-install'],180,True); update=run.call_args.args[0]
+                plugin._command(['update-install'],180); update=run.call_args.args[0]
             self.assertEqual(normal[:3], ['/usr/bin/runuser','--user','deckuser'])
-            self.assertEqual(update[0], str(home/'.local/bin/rogcontrol'))
-            self.assertEqual(update[1:], ['decky','update-install'])
+            self.assertEqual(update[:3], ['/usr/bin/runuser','--user','deckuser'])
+            self.assertEqual(update[-2:], ['decky','update-install'])

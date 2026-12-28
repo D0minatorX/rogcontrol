@@ -135,7 +135,7 @@ class CpuController(TuningController):
 
     @Slot()
     def recoverSafety(self):
-        self.confirmationRequested.emit('safety', 'Enable Curve Optimizer editing after the boot failure safeguard? The currently blocked offset will stay at stock until you explicitly change and apply it.')
+        self.confirmationRequested.emit('safety', 'Curve Optimizer is held at stock as a precaution after repeated unclean shutdowns. The cause may be unrelated to the undervolt. Enable Curve Optimizer editing? The currently blocked offset will stay at stock until you explicitly change and apply it.')
 
     @Slot(str, bool)
     def confirm(self, action, accepted):

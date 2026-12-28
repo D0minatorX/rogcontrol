@@ -365,7 +365,7 @@ def main(argv=None):
             elif args.decky_action == "update-check":
                 from . import decky_install, decky_release
                 installed = decky_install.detect_installation()
-                result = {"ok": True,
+                result = {"ok": True, "writable": decky_install.can_install(),
                           **decky_release.check_for_update(installed.get("version"))}
             elif args.decky_action == "update-install":
                 from . import decky_install, decky_release

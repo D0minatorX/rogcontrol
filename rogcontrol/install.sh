@@ -307,7 +307,8 @@ from rogcontrol import config
 # profiles is a dict keyed by name, not a list -- so the names are its keys.
 before = set(config.load_config('$BACKUP')['profiles'].keys())
 
-config.save_config(config.load_config('$APP_CONFIG'), '$APP_CONFIG')
+# Migrate and rewrite under the config lock, changing nothing else.
+config.update_config(lambda cfg: None, path='$APP_CONFIG')
 
 after = set(config.load_config('$APP_CONFIG')['profiles'].keys())
 
@@ -800,7 +801,46 @@ else
     setup_event item supergfxctl "supergfxctl" present ""
 fi
 
+# Terra signing keys, one per Fedora release: primary fingerprints as served by
+# https://repos.fyralabs.com/terraNN/key.asc. An unlisted release or a key that
+# does not match is refused rather than installed unverified.
+terra_fingerprint() {
+    case "$1" in
+        41) echo 13C97683122B3B4C28E5D4133B922F8474A2DEA2 ;;
+        42) echo 63FBD5230A95AACC5F9D2A19CD9A823AD6A7A542 ;;
+        43) echo 47F7A5060E38FC07F674D11BE43DBFE05C4F92A3 ;;
+        44) echo AE09157A4DE88B497EA1D5D300CDAB43DE226D6F ;;
+        45) echo C2AC02124AF114F086592E3C8DDE7D14C1C23D8C ;;
+        *) return 1 ;;
+    esac
+}
+
+add_terra_repo() {
+    local release pinned actual tmp status=1
+    release="$(rpm -E %fedora)" || return 1
+    pinned="$(terra_fingerprint "$release")" \
+        || { warn "No pinned Terra key for release $release"; return 1; }
+    tmp="$(mktemp -d)" || return 1
+    if curl -fsSL --proto '=https' -o "$tmp/key.asc" \
+            "https://repos.fyralabs.com/terra$release/key.asc"; then
+        # Every primary key in the file, so nothing can ride along with ours.
+        actual="$(gpg --homedir "$tmp" --batch --show-keys --with-colons "$tmp/key.asc" \
+            | awk -F: '$1=="pub"{primary=1} $1=="fpr" && primary{print $10; primary=0}')"
+        if [ "$actual" = "$pinned" ]; then
+            sudo dnf install -y \
+                --repofrompath "terra,https://repos.fyralabs.com/terra$release" \
+                --setopt=terra.gpgcheck=1 --setopt="terra.gpgkey=file://$tmp/key.asc" \
+                terra-release terra-gpg-keys && status=0
+        else
+            warn "Terra key fingerprint does not match the pinned value; refusing it"
+        fi
+    fi
+    rm -rf "$tmp"
+    return "$status"
+}
+
 # Cardwire is distributed outside the default repository on some distros.
+CARDWIRE_SKIPPED=0
 setup_event item cardwire "Cardwire" checking ""
 if ! command -v cardwire >/dev/null 2>&1; then
     setup_event item cardwire "Cardwire" working "Package operation"
@@ -823,36 +863,40 @@ if ! command -v cardwire >/dev/null 2>&1; then
         dnf)
             if ! sudo dnf install -y cardwire; then
                 step "Adding the Terra package repository for Cardwire"
-                sudo dnf install -y --nogpgcheck \
-                    --repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' \
-                    terra-release terra-gpg-keys \
-                    || die "Could not configure Terra for Cardwire"
-                sudo dnf install -y cardwire \
-                    || die "Cardwire installation from Terra failed"
+                if add_terra_repo; then
+                    sudo dnf install -y cardwire \
+                        || die "Cardwire installation from Terra failed"
+                else
+                    # Never install unverified: go on without Cardwire.
+                    CARDWIRE_SKIPPED=1
+                    warn "Skipping Cardwire: no verified Terra repository for this Fedora release"
+                fi
             fi ;;
         apt)
             CARDWIRE_TMP="$(mktemp -d)"
             if ! python3 - "$CARDWIRE_TMP" "$(dpkg --print-architecture)" <<'PY'
-import json
+import hashlib
 import pathlib
 import sys
 import urllib.request
 
+# Pinned release; digests are the ones GitHub publishes for these assets.
+VERSION = "0.12.5"
+SHA256 = {
+    "amd64": "d4108feb93e0496129ee128a5dd305276b5146ad5f3ed41e9c2c78a7f9c3b526",
+    "arm64": "c253a065f277cdc24b3b45112d3112af139002945df8efedbc77652778dc6c1b",
+}
 target, arch = pathlib.Path(sys.argv[1]), sys.argv[2]
-request = urllib.request.Request(
-    "https://api.github.com/repos/OpenGamingCollective/cardwire/releases/latest",
-    headers={"User-Agent": "rogcontrol-installer"})
-with urllib.request.urlopen(request, timeout=20) as response:
-    release = json.load(response)
-asset = next(a for a in release["assets"]
-             if a["name"].startswith("cardwire_")
-             and a["name"].endswith(f"_{arch}.deb"))
-url = asset["browser_download_url"]
-if not url.startswith("https://github.com/OpenGamingCollective/cardwire/releases/download/"):
-    raise ValueError("Unexpected Cardwire download URL")
+if arch not in SHA256:
+    raise SystemExit(f"No pinned Cardwire package for {arch}")
+url = ("https://github.com/OpenGamingCollective/cardwire/releases/download/"
+       f"v{VERSION}/cardwire_{VERSION}-1_{arch}.deb")
 with urllib.request.urlopen(urllib.request.Request(
         url, headers={"User-Agent": "rogcontrol-installer"}), timeout=120) as response:
-    (target / "cardwire.deb").write_bytes(response.read())
+    package = response.read()
+if hashlib.sha256(package).hexdigest() != SHA256[arch]:
+    raise SystemExit("Cardwire package checksum mismatch; refusing to install it")
+(target / "cardwire.deb").write_bytes(package)
 PY
             then
                 rm -rf "$CARDWIRE_TMP"
@@ -863,7 +907,9 @@ PY
             rm -rf "$CARDWIRE_TMP" ;;
         *) die "No automatic Cardwire package source for this distribution" ;;
     esac
-    if [ "$PM_HOST" = none ]; then
+    if [ "$CARDWIRE_SKIPPED" = 1 ]; then
+        setup_event item cardwire "Cardwire" warning "Skipped; could not be verified"
+    elif [ "$PM_HOST" = none ]; then
         setup_event item cardwire "Cardwire" reboot "Layered; reboot required"
         setup_event reboot 1
     else
@@ -875,6 +921,7 @@ fi
 
 if [ "$PENDING_REBOOT" = 0 ]; then
     for backend in supergfxctl cardwire; do
+        [ "$backend" = cardwire ] && [ "$CARDWIRE_SKIPPED" = 1 ] && continue
         command -v "$backend" >/dev/null 2>&1 \
             || die "$backend was not installed successfully"
     done
@@ -882,7 +929,11 @@ fi
 
 # Record the choice only after a verified handover, with the same recovery
 # used by the GPU tab. Run the bundled helper through sudo until it is installed.
-if [ "$PENDING_REBOOT" = 0 ]; then
+if [ "$CARDWIRE_SKIPPED" = 1 ]; then
+    # The backend handover needs both services, so only start supergfxd.
+    sudo systemctl enable --now supergfxd.service \
+        || warn "Could not start supergfxd; graphics switching may be unavailable"
+elif [ "$PENDING_REBOOT" = 0 ]; then
     if ! PYTHONPATH="$SCRIPT_DIR/.." python3 - "$GRAPHICS_BACKEND" "$SCRIPT_DIR/rogcontrol-helper" "$BACKEND_FILE" <<'PYGRAPHICS'
 from pathlib import Path
 import subprocess
@@ -968,15 +1019,35 @@ else
 fi
 
 # ------------------------------------------------------- keyboard input -----
-step "Installing optional keyboard input support"
-sudo install -o root -g root -m 644 "$SCRIPT_DIR/70-rogcontrol-input.rules" /etc/udev/rules.d/70-rogcontrol-input.rules
-sudo install -d -m 755 /etc/modules-load.d
-printf '%s\n' uinput | sudo tee /etc/modules-load.d/rogcontrol-uinput.conf >/dev/null
-sudo modprobe uinput || warn "Could not load uinput; Fn Lock will stay unavailable."
-sudo udevadm control --reload-rules
-sudo udevadm trigger --action=change --subsystem-match=input
-sudo udevadm trigger --action=change --sysname-match=uinput
-say "ASUS input access installed; key bindings and Fn Lock remain opt-in."
+# Input access is granted only to someone who has key bindings or Fn Lock on,
+# so upgrades keep it for them. Enabling either in the app installs it later.
+step "Configuring optional keyboard input access"
+INPUT_OPTIN="$(python3 - "$APP_CONFIG" <<'PYINPUT'
+import json
+import sys
+
+try:
+    with open(sys.argv[1]) as stream:
+        cfg = json.load(stream)
+    print(int(any(isinstance(cfg.get(key), dict) and cfg[key].get('enabled') is True
+                  for key in ('key_bindings', 'fn_lock'))))
+except FileNotFoundError:
+    print(0)
+except (OSError, ValueError, AttributeError):
+    print('unknown')
+PYINPUT
+)" || INPUT_OPTIN=unknown
+case "$INPUT_OPTIN" in
+    1) if sudo /usr/local/bin/rogcontrol-helper inputaccess 1; then
+           say "ASUS input access kept for your key bindings / Fn Lock"
+       else
+           warn "Could not set up input access; turn key bindings or Fn Lock off and on in the app"
+       fi ;;
+    0) sudo /usr/local/bin/rogcontrol-helper inputaccess 0 >/dev/null \
+           || warn "Could not remove unused input access rules"
+       say "No input access granted; enabling key bindings or Fn Lock adds it" ;;
+    *) warn "Could not read your settings; input access left as it was" ;;
+esac
 
 # ------------------------------------------------------------- sleep hook ---
 # The suspend/resume fan-drop hook is gone (no longer wanted). Clean up any
@@ -1124,9 +1195,13 @@ say "App-grid entry installed; tray startup follows the Start on boot setting"
 # when the file is absent, preserving existing settings on updates.
 if [ ! -f "$APP_CONFIG" ]; then
     if PYTHONPATH="$HOME/.local/lib" python3 -c "
+import os
 from rogcontrol import config, hardware
 limits = hardware.detect_gpu_limits()
-config.save_config(config.load_config(gpu_min_w=limits['min_w'], gpu_max_w=limits['max_w']))
+with config.config_lock():
+    # Re-checked under the lock: never overwrite settings that appeared meanwhile.
+    if not os.path.exists(config.CONFIG_PATH):
+        config.save_config(config.load_config(gpu_min_w=limits['min_w'], gpu_max_w=limits['max_w']))
 " 2>/dev/null
     then
         say "Default settings written to $(basename "$APP_CONFIG")"

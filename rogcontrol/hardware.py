@@ -1432,6 +1432,45 @@ def gpu_clock_limit_arg(mhz, max_mhz):
     return "reset" if mhz >= int(max_mhz) else mhz
 
 
+def _gpu_support_cache():
+    """Return ``(path, boot_id)`` for the clock-limit probe result."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    with open("/proc/sys/kernel/random/boot_id") as source:
+        boot = source.read().strip()
+    return os.path.join(runtime, "rogcontrol-gpu-clock-support.json"), boot
+
+
+def _remember_gpu_clock_limit_support(supported):
+    try:
+        path, boot = _gpu_support_cache()
+        temporary = f"{path}.{os.getpid()}.tmp"
+        with open(temporary, "w") as target:
+            json.dump({"boot": boot, "supported": bool(supported),
+                       "at": time.monotonic()}, target)
+        os.replace(temporary, path)
+    except OSError:
+        pass
+
+
+def gpu_clock_limit_support_cached():
+    """The last probe result from this boot, or ``None``; never writes clocks.
+
+    A failure expires after GPU_CLOCK_RETRY_S so a transient one does not
+    hide the control until reboot.
+    """
+    try:
+        path, boot = _gpu_support_cache()
+        with open(path) as source:
+            data = json.load(source)
+        if data["boot"] != boot:
+            return None
+        if data["supported"]:
+            return True
+        return False if time.monotonic() - data["at"] < GPU_CLOCK_RETRY_S else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def gpu_clock_limit_supported(clock_limit=None):
     """Verify the setter using the saved ceiling when one is configured.
 
@@ -1448,13 +1487,16 @@ def gpu_clock_limit_supported(clock_limit=None):
     restore = ("reset" if clock_limit is None
                else gpu_clock_limit_arg(clock_limit, maximum))
     if restore != "reset":
-        return run_helper("gpuclocklimit", restore)[0]
+        ok = run_helper("gpuclocklimit", restore)[0]
+        _remember_gpu_clock_limit_support(ok)
+        return ok
     changed = False
     restored = False
     try:
         changed, _ = run_helper("gpuclocklimit", maximum - 15)
     finally:
         restored, _ = run_helper("gpuclocklimit", restore)
+    _remember_gpu_clock_limit_support(changed and restored)
     return changed and restored
 
 
